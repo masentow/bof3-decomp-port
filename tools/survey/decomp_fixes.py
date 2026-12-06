@@ -123,6 +123,61 @@ def propose(decomp: Path, d: dict, unit: str) -> tuple[str, str]:
     return (msg, "")
 
 
+# Places where the game source makes a native build awkward, each with a small byte-neutral
+# change that makes it seamless for any port. Counts measured on decomp 19ac47e (the workspace
+# pin) with tools/survey; written by hand, kept with the generator so a rerun keeps it.
+SEAMS = """## Seams
+
+Where the game source makes a native build awkward, and the small byte-neutral change that would
+make it seamless for any port. Priority order. Counts are from decomp 19ac47e.
+
+1. **GCC 2 leniencies in plain C.** 107 of the 142 units the port drops fail only on a `static`
+   definition after a non-static prototype (192 sites); 38 view macros in 34 files are casts used
+   as lvalues (7 units); 22 units have conflicting declarations. *Form:* the fixes listed above,
+   plus a gate that compiles every unit as `gcc -m32 -std=gnu89 -fsyntax-only -DBOF3_PORT`.
+   *Removes from the port:* cmake/unit_fixes.toml and the probe's dropped list (today 2,890 of
+   11,543 game functions have no native body because of it).
+2. **"An EMI entry finished loading" notification.** Program overlays reach RAM through the game's
+   own streaming steps (EMI_LoadToRam, EMI_LoadCompressed and LZ77_DecodeStep, called from a
+   step table in emi.c), so the port cannot tell when a window's code changed. *Form:* one call,
+   compiled only `#if defined(BOF3_PORT)`, where an entry completes:
+   `PORT_EmiEntryLoaded(archive, entry, dest, size)`. *Removes:* the per-frame window scan and the
+   fault-based fallback for overlay calls; the port installs native entry thunks exactly when an
+   image lands.
+3. **Scratchpad through one accessor family.** 299 raw `0x1F80xxxx` literals in 13 files beside
+   `SCRATCH_PAD` (13 uses), `SELF()` (21,802), `g_Self` (551), `SELF_SET` (290) and `SP_*` (76).
+   *Form:* every scratchpad access through `SCRATCH_PAD`-based views in one header. *Removes:* the
+   fixed mapping at 0x1F800000, so a host that cannot map that page (64-bit, wasm) can move it.
+4. **Hardware and kernel addresses behind named macros.** `KERNEL_RAM` (2 uses) needs the KSEG0
+   form above; 7 casts of RAM literals to pointers in 6 files. *Form:* names in `include/psx/mem.h`
+   that the port redefines in one header. *Removes:* the port's forced-include prelude.
+5. **One typedef for pointers stored in game memory.** 136 pointer members in 73 records, 64 of
+   them function pointers; 169 pointer-to-integer and 158 integer-to-pointer casts. *Form:* a
+   `typedef u32 PsxPtr;`-style name (a plain pointer under MATCHING and on 32-bit hosts) for every
+   pointer word that lives in retail data. *Removes:* the 32-bit host requirement, for later.
+6. **SDK calls only through the SDK headers.** 20 private prototypes of SDK functions in game
+   sources (ratan2, GetGraphType, checkRECT, _SpuInit, SeAutoPan, SetAutoPan, SeAutoVol, SetAutoVol,
+   _SsVmSetSeqVol, SsVabOpenHeadWithMode, ...). *Form:* declare them once in `include/psyq`.
+   *Removes:* signature mismatches between the game's view and PsyZ's (a wasm link reported 3).
+7. **Statics the dispatch table must reach.** 44 local functions in the resident images (2 in the
+   exe, 42 in GAME.EMI #0) and 6,030 in overlays. Overlays are covered (the port globalises them
+   per image); resident ones are not yet. *Form:* none needed if the port globalises the resident
+   objects the same way; otherwise drop `static` from functions whose address is stored in data.
+8. **HAND_ASM models in the plain build.** All 10 hand-assembly units have C models under
+   `HAND_ASM_MODEL`; one was stale (`unk0C`) because nothing compiled it. *Form:* the gate in 1.
+   *Removes:* port copies of hand-written routines.
+9. **Compile-time switches.** MATCHING (8), NON_MATCHING (3), HAND_ASM_MODEL (10), BOF3_PORT (via
+   match.h), ENGINE_LOCAL_DECLS (22) and one `BOF3_ASM_MATCH` (2). *Form:* fold `BOF3_ASM_MATCH`
+   into MATCHING. *Removes:* one more switch a port has to know.
+10. **Platform calls.** Already narrow: VSync 11 calls in 6 files, pad 6 in 4, Cd* 55 in 12, card 8
+    in 2, GetSp/SetSp 3 in 1, Exec 1. They go through PsyQ names the port serves. *Form:* none.
+
+Also seen: decomp main at #3529 does not link `emi/battle/battle/03` (Battle_LearnSkill,
+Battle_PickLearner, Battle_CheckInfluenceTarget and D_801EC2E4 have no address rows); the port
+builds against the workspace pin 19ac47e.
+"""
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--decomp", type=Path, required=True)
@@ -176,9 +231,9 @@ def main() -> None:
         "| --- | ---: |",
     ]
     out += [f"| {c} | {n} |" for c, n in by_class.most_common()]
-    out += ["", "## Blocked in the port's first slice (exe and GAME.EMI #0)", "",
-            "These five keep units out of the port's link today; land them first.", ""]
     first = [r for r in rows if units_by_site[r["key"]] & blocked]
+    out += ["", "## Blocking the port today", "",
+            f"These {len(first)} sites keep units the port drops (--blocked) out of its link; land them first.", ""]
     for r in first:
         out.append(f"- `{r['file']}:{r['line']}`: {r['what']}. **Fix:** {r['fix']}.")
     out += ["", "## All sites, by image", ""]
@@ -191,6 +246,7 @@ def main() -> None:
             "- `include/psx/mem.h` `KERNEL_RAM`: physical `0x100` lies in the host's unmappable first 64 KB. "
             "Under `BOF3_PORT`, base it on the KSEG0 mirror `0x80000100u`; the matching build is unchanged. "
             "The port redefines it in a forced-include prelude until then.", ""]
+    out += SEAMS.splitlines()
     args.out.write_text("\n".join(out) + "\n")
     print(f"{len(failed_units)} units, {len(rows)} sites -> {args.out}")
 
