@@ -78,7 +78,7 @@ def classify(msg: str) -> str:
     return "other"
 
 
-DIAG = re.compile(r"^(?P<file>[^:]+):(?P<line>\d+):(?P<col>\d+): (?P<kind>fatal error|error|warning): (?P<msg>.*)$")
+DIAG = re.compile(r"^(?P<file>[^:]+):(?P<line>\d+):(?P<col>\d+): (?P<kind>fatal error|error|warning|note): (?P<msg>.*)$")
 
 
 def compile_unit(mode: str, headers: str, unit: dict, sdk_inc: Path) -> dict:
@@ -97,6 +97,10 @@ def compile_unit(mode: str, headers: str, unit: dict, sdk_inc: Path) -> dict:
     for line in proc.stderr.splitlines():
         m = DIAG.match(line)
         if not m:
+            continue
+        if m["kind"] == "note":  # where the earlier declaration is: kept with its error
+            if diags:
+                diags[-1].setdefault("notes", []).append({"file": m["file"], "line": int(m["line"]), "msg": m["msg"]})
             continue
         if m["kind"] == "warning" and mode == "c64" and not re.search(r"pointer-to-int|int-to-pointer", m["msg"]):
             continue
