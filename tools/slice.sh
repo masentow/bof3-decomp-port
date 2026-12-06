@@ -32,3 +32,16 @@ print(f"VRAM pixels drawn or uploaded: {lit}")
 sys.exit(0 if lit > 100000 else 1)
 PY
 echo "OK: overlays run and the title screen is in VRAM"
+
+echo "== the title screen against the interpreter's (psx-machine) at 5-bit precision"
+# The port skips the logo movie, so its frame 900 is the interpreter's settled title (frame 1920).
+if ! command -v cargo >/dev/null; then
+    echo "SKIP: cargo not found (the reference runs psx-machine)"; exit 0
+fi
+cargo build -q --release --manifest-path tools/reference/Cargo.toml --target-dir build/reference || exit 1
+ref=build/reference/title_1920.ppm
+[ -f "$ref" ] || build/reference/release/bof3-reference "$BOF3_DISC" 1920 "$ref" || exit 1
+python3 tools/compare_vram.py "$build/vram.ppm" "$ref" --rect 320,0,704,512 --min 1.0 || { echo "FAIL: texture pages differ"; exit 1; }
+python3 tools/compare_vram.py "$build/vram.ppm" "$ref" --rect 0,0,320,240 --min 0.98 || { echo "FAIL: the front buffer differs"; exit 1; }
+python3 tools/compare_vram.py "$build/vram.ppm" "$ref" --rect 0,240,320,240 --min 0.98 || { echo "FAIL: the back buffer differs"; exit 1; }
+echo "OK: the title screen matches the reference"
