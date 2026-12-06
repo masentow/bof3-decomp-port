@@ -1,19 +1,8 @@
 # Temporary bridges for decomp units that do not build as plain C yet. Each bridges one fix
-# listed in DECOMP-FIXES.md with no change to the game's source or bytes: `defines` are
-# added to the unit's command line, `includes` are forced includes (a path relative to this
-# folder, or one the unit's include path finds). tools/gen_image.py warns when a unit
-# builds without its entry: then delete the entry.
-
-# The HAND_ASM model still names the field by its old spelling.
-["src/engine/cd/lz77/lz77_decode_begin.c"]
-defines = ["unk0C=unk_0C"]
-
-# include/slus/data.h and src/engine/game/00/game_00.h disagree on `volatile` for
-# g_GameAreaId; the unit has no wait loops, so dropping the qualifier here is harmless.
-["src/engine/actor/task/actor_spawn_from_def_row.c"]
-defines = ["volatile="]
-
-# slus.h's view `#define g_CurrentActor ((u8*)g_CurrentActor)` is a cast, which modern C
-# cannot assign through; the unit stores through it.
-["src/engine/area/map/area_party_update.c"]
-includes = ["engine/slus/slus.h", "unit_fixes/current_actor_view.h"]
+# listed in DECOMP-FIXES.md with no change to the game's source or bytes:
+#
+#   ["src/<unit>.c"]
+#   defines = ["NAME=VALUE"]                  # added to the unit's command line
+#   includes = ["header.h", "unit_fixes/x.h"] # forced includes, in order (this folder first)
+#
+# tools/gen_image.py warns when a unit builds without its entry: then delete the entry.
