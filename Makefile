@@ -33,7 +33,7 @@ survey: build
 	python3 tools/survey/compile_survey.py --decomp $(BOF3_DECOMP_DIR) --psyz third_party/psyz \
 		--mode c32 --headers psyz --out build/survey
 	python3 tools/survey/decomp_fixes.py --decomp $(BOF3_DECOMP_DIR) --survey build/survey/c32-psyq37-all.jsonl \
-		--blocked config/blocked_units.txt --out build/survey/DECOMP-FIXES.md
+		--blocked $(BUILD_DIR)/gen/dropped_units.txt --out build/survey/DECOMP-FIXES.md
 
 clean:
 	rm -rf build

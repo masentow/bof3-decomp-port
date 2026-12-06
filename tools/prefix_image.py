@@ -182,11 +182,12 @@ def main() -> None:
             lines.append(f"{args.prefix}{name} = 0x{addr:08X};")
     args.out.with_suffix(".ld").write_text("\n".join(lines) + "\n")
 
+    # Every function of the image; one whose unit did not build has no native body, so a
+    # call to it is reported by name and the count is known before the game runs.
     entries = []
-    for name in sorted(native_funcs):
-        if name in defined and defined[name][2] and name in hashes:
-            size, h = hashes[name]
-            entries.append([defined[name][0], size, h, args.prefix + name])
+    for name in sorted(hashes):
+        size, h = hashes[name]
+        entries.append([defined[name][0], size, h, args.prefix + name, name in native_funcs])
     args.out.with_suffix(".json").write_text(json.dumps(entries) + "\n")
 
 

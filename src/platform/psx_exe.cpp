@@ -28,8 +28,8 @@ bool LoadPsxExe(std::span<const std::uint8_t> file, PsxExe& out) {
         std::fprintf(stderr, "bof3: PS-X EXE text block does not fit RAM\n");
         return false;
     }
-    std::memcpy(RamPointer(out.t_addr), h + kHeaderSize, out.t_size);
-    if (out.b_size != 0 && InRam(out.b_addr)) std::memset(RamPointer(out.b_addr), 0, out.b_size);
+    std::memcpy(HostPointer(out.t_addr), h + kHeaderSize, out.t_size);
+    if (out.b_size != 0 && InRam(out.b_addr)) std::memset(HostPointer(out.b_addr), 0, out.b_size);
     return true;
 }
 

@@ -16,6 +16,7 @@ if(NOT EXISTS "${BOF3_DECOMP_DIR}/build/meson/compile_commands.json")
 endif()
 
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -62,7 +63,7 @@ endfunction()
 # --- Generated from the decomp: units, PS1 symbol addresses, dispatch entries -------------
 set(BOF3_GEN "${CMAKE_BINARY_DIR}/gen")
 set(BOF3_RESIDENT_IMAGES exe/slus_004_22 emi/etc/game/00)
-set(BOF3_GEN_ARGS --decomp "${BOF3_DECOMP_DIR}" --blocked "${CMAKE_CURRENT_SOURCE_DIR}/config/blocked_units.txt")
+set(BOF3_GEN_ARGS --decomp "${BOF3_DECOMP_DIR}")
 foreach(image IN LISTS BOF3_RESIDENT_IMAGES)
     list(APPEND BOF3_GEN_ARGS --image ${image})
 endforeach()
@@ -82,6 +83,7 @@ list(JOIN probe_flags " " probe_flags)
 execute_process(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_image.py" ${BOF3_GEN_ARGS}
         --probe-cc "${CMAKE_C_COMPILER} ${CMAKE_C_FLAGS}" --probe-flags "${probe_flags}"
+        --unit-fixes "${CMAKE_CURRENT_SOURCE_DIR}/cmake/unit_fixes.toml"
         --probe-report "${BOF3_GEN}/dropped_units.txt"
         --cmake-out "${BOF3_GEN}/units.cmake"
         --ld-out "${BOF3_GEN}/resident.ld"
@@ -92,8 +94,8 @@ if(NOT gen_result EQUAL 0)
     message(FATAL_ERROR "tools/gen_image.py failed")
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/config/blocked_units.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_image.py"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/unit_fixes.toml"
     "${BOF3_DECOMP_DIR}/build/meson/compile_commands.json")
 
 # Each overlay image: its units as an object library, then its own namespace and addresses
@@ -131,23 +133,32 @@ add_custom_command(
         --ld-out "${BOF3_GEN}/overlays.ld" ${overlay_entries}
     DEPENDS "${BOF3_GEN}/resident.json" ${overlay_entries} "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dispatch.py"
     COMMENT "Merging the dispatch table")
+add_custom_command(
+    OUTPUT "${BOF3_GEN}/disc_layout.cpp"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_disc_layout.py"
+        "${BOF3_DECOMP_DIR}/config/disc.toml" "${BOF3_GEN}/disc_layout.cpp"
+    DEPENDS "${BOF3_DECOMP_DIR}/config/disc.toml" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_disc_layout.py"
+    COMMENT "Generating the disc layout")
 
 # --- The port: platform and shim, C++20 around the game ----------------------------------
 add_executable(bof3
     src/platform/main.cpp
     src/platform/address_space.cpp
     src/platform/config.cpp
-    src/platform/disc.cpp
-    src/platform/dispatch.cpp
+    src/platform/call_redirect.cpp
+    src/platform/disc_source.cpp
     src/platform/psx_exe.cpp
+    $<IF:$<BOOL:${WIN32}>,src/platform/os_windows.cpp,src/platform/os_posix.cpp>
     src/shim/cd.cpp
     src/shim/gpu.cpp
     src/shim/kernel.cpp
     src/shim/missing.cpp
     "${BOF3_GEN}/dispatch_table.cpp"
+    "${BOF3_GEN}/disc_layout.cpp"
     $<TARGET_OBJECTS:bof3_game>)
 add_dependencies(bof3 psyz_port)
 target_include_directories(bof3 PRIVATE src "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/psyz/include")
+target_include_directories(bof3 SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/include")
 target_compile_options(bof3 PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti -Wall -Wextra>)
 target_compile_definitions(bof3 PRIVATE __psyz)
@@ -157,6 +168,6 @@ target_link_options(bof3 PRIVATE -no-pie "LINKER:${BOF3_GEN}/resident.ld" "LINKE
 if(overlay_archives)
     target_link_options(bof3 PRIVATE "LINKER:--whole-archive" ${overlay_archives} "LINKER:--no-whole-archive")
 endif()
-target_link_libraries(bof3 PRIVATE "${BOF3_PSYZ_LIB}" SDL3::SDL3 ${CMAKE_DL_LIBS} m)
+target_link_libraries(bof3 PRIVATE "${BOF3_PSYZ_LIB}" SDL3::SDL3 OpenSSL::Crypto ${CMAKE_DL_LIBS} m)
 set_property(TARGET bof3 APPEND PROPERTY LINK_DEPENDS "${BOF3_GEN}/resident.ld" "${BOF3_GEN}/overlays.ld"
     ${overlay_archives} ${overlay_scripts})

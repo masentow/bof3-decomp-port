@@ -42,3 +42,4 @@ SsUtAutoPan psyz_SsUtAutoPan
 SsUtReverbOff psyz_SsUtReverbOff
 SsUtAutoVol psyz_SsUtAutoVol
 SsSetAutoKeyOffMode psyz_SsSetAutoKeyOffMode
+CdSearchFile psyz_CdSearchFile

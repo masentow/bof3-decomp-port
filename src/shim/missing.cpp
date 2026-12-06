@@ -1,8 +1,9 @@
-// SDK calls the game makes that PsyZ does not build yet. Each is either implemented here
-// from its documented behaviour or logs once and does nothing (marked "stub"); the
-// backlog in docs/status.md lists the stubs.
+// SDK calls the game makes that PsyZ does not build: implemented here from their documented
+// behaviour, or stubs (bof3::Stub) until the critical path needs them.
 #include <cstdint>
 #include <cstdio>
+
+#include "shim/stubs.h"
 
 extern "C" {
 // PsyZ's libsnd internals (PsyQ decomp, libsnd_private.h).
@@ -12,11 +13,12 @@ void _SsSndReplay(short access, short seq);
 
 namespace {
 
-void LogOnce(bool& done, const char* what) {
-    if (done) return;
-    done = true;
-    std::fprintf(stderr, "bof3: %s is a stub in the port\n", what);
-}
+struct StubCount {
+    const char* name;
+    unsigned long calls;
+};
+StubCount g_stubs[32];
+unsigned g_stub_count;
 
 struct Matrix {  // PsyQ MATRIX: 3.12 fixed-point rotation, then translation
     std::int16_t m[3][3];
@@ -30,17 +32,36 @@ struct SVector {
 
 }  // namespace
 
+namespace bof3 {
+
+void Stub(const char* name) {
+    for (unsigned i = 0; i < g_stub_count; ++i)
+        if (g_stubs[i].name == name) {
+            ++g_stubs[i].calls;
+            return;
+        }
+    std::fprintf(stderr, "bof3: stub: %s\n", name);
+    if (g_stub_count < sizeof(g_stubs) / sizeof(g_stubs[0])) g_stubs[g_stub_count++] = {name, 1};
+}
+
+void ReportStubs() {
+    if (g_stub_count == 0) return;
+    std::fprintf(stderr, "bof3: %u stubs called:", g_stub_count);
+    for (unsigned i = 0; i < g_stub_count; ++i) std::fprintf(stderr, " %s x%lu", g_stubs[i].name, g_stubs[i].calls);
+    std::fprintf(stderr, "\n");
+}
+
+}  // namespace bof3
+
 extern "C" {
 
 // PsyQ's __main runs C++ static constructors; the game has none.
 void __main(void) {}
 
-// SYS_StartLogo runs the logo player executable (LOGO/*.EXE) through Exec. The logo is a
-// separate image; until it builds as a module, the port skips it and returns as Exec
-// does when the program ends.
+// SYS_StartLogo runs the logo player executable (LOGO/*.EXE) through Exec; until the logo
+// builds, the port skips it and returns as Exec does when the program ends.
 long Exec(void* /*exec*/, long /*argc*/, char** /*argv*/) {
-    static bool logged;
-    LogOnce(logged, "Exec (the logo movie is skipped)");
+    bof3::Stub("Exec (logo movie skipped)");
     return 1;
 }
 
@@ -74,19 +95,8 @@ SVector* ApplyMatrixSV(Matrix* m, SVector* v0, SVector* v1) {
 void SsSepPause(short access, short seq) { _SsSndPause(access, seq); }
 void SsSepReplay(short access, short seq) { _SsSndReplay(access, seq); }
 
-void SsSepSetDecrescendo(short, short, short, long) {
-    static bool logged;
-    LogOnce(logged, "SsSepSetDecrescendo");
-}
-
-void SsSetRVol(short, short) {
-    static bool logged;
-    LogOnce(logged, "SsSetRVol");
-}
-
-void SeAutoVol(short, short, short, short) {
-    static bool logged;
-    LogOnce(logged, "SeAutoVol");
-}
+void SsSepSetDecrescendo(short, short, short, long) { bof3::Stub("SsSepSetDecrescendo"); }
+void SsSetRVol(short, short) { bof3::Stub("SsSetRVol"); }
+void SeAutoVol(short, short, short, short) { bof3::Stub("SeAutoVol"); }
 
 }  // extern "C"

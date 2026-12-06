@@ -7,7 +7,7 @@ or the first use when the earlier declaration was implicit) and proposes the sma
 declaration-level change. GCC 2.7.2 accepted every one of these; none changes code bytes.
 
     tools/survey/decomp_fixes.py --decomp ../bof3/decomp --survey build/survey/c32-psyq37-all.jsonl \
-        --blocked config/blocked_units.txt --out DECOMP-FIXES.md
+        --blocked build/i686/gen/dropped_units.txt --out DECOMP-FIXES.md
 """
 
 from __future__ import annotations

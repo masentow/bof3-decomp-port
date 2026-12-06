@@ -1,51 +1,68 @@
 #include "platform/config.h"
 
-#include <cstdlib>
-#include <fstream>
+#include <cstdio>
+#include <memory>
 #include <string>
 #include <string_view>
+
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
+#define TOML_EXCEPTIONS 0
+#include <toml++/toml.hpp>
 
 namespace bof3 {
 
 namespace {
 
-std::filesystem::path ConfigFile() {
-#if defined(_WIN32)
-    if (const char* appdata = std::getenv("APPDATA")) return std::filesystem::path(appdata) / "bof3-port" / "bof3.ini";
-#else
-    if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg)
-        return std::filesystem::path(xdg) / "bof3-port" / "bof3.ini";
-    if (const char* home = std::getenv("HOME")) return std::filesystem::path(home) / ".config" / "bof3-port" / "bof3.ini";
-#endif
-    return "bof3.ini";
+constexpr std::string_view kPortableMarker = "portable.txt";
+constexpr std::string_view kSettingsFile = "bof3.toml";
+
+std::filesystem::path ExecutableDir() {
+    const char* base = SDL_GetBasePath();  // owned by SDL
+    return base ? std::filesystem::path(base) : std::filesystem::path{};
 }
 
-std::string_view Trim(std::string_view s) {
-    auto b = s.find_first_not_of(" \t\r");
-    auto e = s.find_last_not_of(" \t\r");
-    return b == std::string_view::npos ? std::string_view{} : s.substr(b, e - b + 1);
+std::filesystem::path PrefDir() {
+    std::unique_ptr<char, decltype(&SDL_free)> pref(SDL_GetPrefPath("", "bof3-port"), SDL_free);
+    return pref ? std::filesystem::path(pref.get()) : std::filesystem::path{};
+}
+
+// `disc = "PATH"` from bof3.toml; a missing or malformed file leaves it empty.
+std::filesystem::path ReadDiscSetting(const std::filesystem::path& file) {
+    std::error_code ec;
+    if (!std::filesystem::exists(file, ec)) return {};
+    toml::parse_result settings = toml::parse_file(file.string());
+    if (!settings) {
+        std::fprintf(stderr, "bof3: %s: %s\n", file.string().c_str(), settings.error().description().data());
+        return {};
+    }
+    return settings["disc"].value_or(std::string{});
 }
 
 }  // namespace
 
 Config LoadConfig(int argc, char** argv) {
-    Config cfg;
-    cfg.file = ConfigFile();
-    if (std::ifstream in(cfg.file); in) {
-        std::string line;
-        while (std::getline(in, line)) {
-            std::string_view l = Trim(line);
-            if (l.empty() || l.front() == '#' || l.front() == ';') continue;
-            auto eq = l.find('=');
-            if (eq == std::string_view::npos) continue;
-            if (Trim(l.substr(0, eq)) == "disc") cfg.disc_cue = std::string(Trim(l.substr(eq + 1)));
+    Config config;
+    const std::filesystem::path exe_dir = ExecutableDir();
+    std::error_code ec;
+    config.portable = !exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec);
+    config.settings_dir = config.portable ? exe_dir : PrefDir();
+    if (!config.settings_dir.empty()) config.disc_setting = ReadDiscSetting(config.settings_dir / kSettingsFile);
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--disc" && i + 1 < argc) {
+            config.disc_arg = argv[++i];
+        } else if (!arg.starts_with("-") && std::filesystem::path(arg).extension() == ".cue") {
+            config.disc_arg = arg;
         }
     }
-    if (const char* env = std::getenv("BOF3_DISC"); env && *env) cfg.disc_cue = env;
-    for (int i = 1; i + 1 < argc; ++i) {
-        if (std::string_view(argv[i]) == "--disc") cfg.disc_cue = argv[++i];
-    }
-    return cfg;
+    return config;
+}
+
+std::vector<std::filesystem::path> DiscCandidates(const Config& config) {
+    std::error_code ec;
+    return {config.disc_arg, ExecutableDir(), std::filesystem::current_path(ec), config.disc_setting};
 }
 
 }  // namespace bof3
