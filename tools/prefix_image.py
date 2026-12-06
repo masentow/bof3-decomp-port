@@ -188,7 +188,8 @@ def main() -> None:
     for name in sorted(hashes):
         size, h = hashes[name]
         entries.append([defined[name][0], size, h, args.prefix + name, name in native_funcs])
-    args.out.with_suffix(".json").write_text(json.dumps(entries) + "\n")
+    image = args.elf.name.removesuffix(".elf").replace("+", "/")
+    args.out.with_suffix(".json").write_text(json.dumps({"image": image, "functions": entries}) + "\n")
 
 
 if __name__ == "__main__":

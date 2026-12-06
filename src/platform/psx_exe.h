@@ -7,7 +7,7 @@
 namespace bof3 {
 
 struct PsxExe {
-    std::uint32_t pc0;     // entry point
+    std::uint32_t pc0;  // entry point
     std::uint32_t gp0;
     std::uint32_t t_addr;  // load address of the text (code and data) block
     std::uint32_t t_size;

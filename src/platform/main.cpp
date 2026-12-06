@@ -10,8 +10,10 @@
 #include <psyz/video.h>
 
 #include "platform/address_space.h"
+#include "platform/call_redirect.h"
 #include "platform/config.h"
 #include "platform/generated.h"
+#include "platform/overlay_registry.h"
 #include "platform/psx_exe.h"
 #include "shim/cd.h"
 #include "shim/stubs.h"
@@ -60,23 +62,30 @@ int FirstRun(const bof3::Config& config) {
     return 2;
 }
 
+// The port's state beside the game's own memory.
+struct App {
+    Options options;
+    bof3::OverlayRegistry overlays{bof3::generated::kProgramImages};
+};
+App* g_app;
+
 // Runs on every way out of the game: a normal end, --dump-vram, an unserved call.
 void Shutdown() {
     bof3::ReportStubs();
+    if (const std::size_t hits = bof3::FallbackHits())
+        std::fprintf(stderr, "bof3: %zu calls reached an image before it was installed\n", hits);
     std::fflush(nullptr);
 }
-
-Options g_options;
 
 void DumpVram() {
     int w = 0, h = 0;
     unsigned char* rgb = Psyz_VideoAllocVramDump(&w, &h);
-    std::FILE* out = rgb ? std::fopen(g_options.dump_path.c_str(), "wb") : nullptr;
+    std::FILE* out = rgb ? std::fopen(g_app->options.dump_path.c_str(), "wb") : nullptr;
     if (out) {
         std::fprintf(out, "P6\n%d %d\n255\n", w, h);
         std::fwrite(rgb, 3, static_cast<std::size_t>(w) * h, out);
         std::fclose(out);
-        std::printf("bof3: VRAM %dx%d written to %s\n", w, h, g_options.dump_path.c_str());
+        std::printf("bof3: VRAM %dx%d written to %s\n", w, h, g_app->options.dump_path.c_str());
     } else {
         std::fprintf(stderr, "bof3: VRAM dump failed\n");
     }
@@ -85,25 +94,30 @@ void DumpVram() {
     std::_Exit(out ? 0 : 1);
 }
 
-// Runs at the end of every VSync the game calls, on the game's thread.
+// Runs at the end of every VSync the game calls, on the game's thread: the CD sectors due,
+// then the images the game finished loading.
 void OnVSync() {
     bof3::DeliverCdSectors();
-    if (g_options.dump_after > 0 && --g_options.dump_after == 0) DumpVram();
+    g_app->overlays.Refresh();
+    if (g_app->options.dump_after > 0 && --g_app->options.dump_after == 0) DumpVram();
 }
 
-void ReportMissingBodies(bool list) {
-    const auto missing = bof3::MissingBodies();
+void ReportMissingBodies(const bof3::OverlayRegistry& overlays, bool list) {
+    const auto missing = overlays.MissingBodies();
     if (missing.empty()) return;
-    std::fprintf(stderr, "bof3: %zu of %zu game functions have no native body yet%s\n", missing.size(),
-                 bof3::generated::kGameFunctions.size(), list ? ":" : " (--list-missing names them)");
+    std::size_t total = 0;
+    for (const bof3::ProgramImage& image : bof3::generated::kProgramImages) total += image.functions.size();
+    std::fprintf(stderr, "bof3: %zu of %zu game functions have no native body yet%s\n", missing.size(), total,
+                 list ? ":" : " (--list-missing names them)");
     if (list)
-        for (const bof3::DispatchEntry* e : missing) std::fprintf(stderr, "  0x%08X %s\n", e->address, e->name);
+        for (const bof3::ImageFunction* f : missing) std::fprintf(stderr, "  0x%08X %s\n", f->address, f->name);
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    g_options = ParseOptions(argc, argv);
+    static App app{ParseOptions(argc, argv)};
+    g_app = &app;
     const bof3::Config config = bof3::LoadConfig(argc, argv);
     const auto disc = bof3::LocateDisc(bof3::DiscCandidates(config), bof3::generated::kDiscLayout);
     if (!disc) return FirstRun(config);
@@ -119,12 +133,12 @@ int main(int argc, char** argv) {
     std::printf("bof3: %s loaded at 0x%08X (%u bytes), entry 0x%08X\n", kExePath.data(), exe.t_addr, exe.t_size,
                 exe.pc0);
 
-    bof3::SetDispatchTable(bof3::generated::kGameFunctions);
-    ReportMissingBodies(g_options.list_missing);
-    if (g_options.load_only || g_options.list_missing) return 0;
+    ReportMissingBodies(app.overlays, app.options.list_missing);
+    if (app.options.load_only || app.options.list_missing) return 0;
 
+    app.overlays.Refresh();  // the executable's functions
     if (!bof3::AttachDisc(*disc)) return 1;
-    if (!bof3::InstallCallRedirect(Shutdown)) {
+    if (!bof3::InstallCallRedirect(app.overlays, Shutdown)) {
         std::fprintf(stderr, "bof3: cannot install the call redirect on this platform\n");
         return 1;
     }

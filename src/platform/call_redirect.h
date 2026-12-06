@@ -1,36 +1,23 @@
-// Calls through PS1 code addresses. Retail data holds MIPS function addresses (handler
-// tables, overlay headers); RAM is mapped without execute, so such a call faults, and the
-// redirect resumes at the native body of the function at that address. Overlays share load
-// windows, so several entries can hold one address; the one whose retail bytes are in RAM
-// is the image the game loaded. Game accesses through low pointers (KUSEG, the null page)
-// are moved to the KSEG0 mirror of RAM.
+// What happens when game code reaches memory the port did not prepare:
+//  - a call into a window whose image is not installed yet (the game loaded it since the
+//    last Refresh): installs it and resumes, counted as a fallback hit;
+//  - a call to a function with no native body, a jump into the middle of a function, a
+//    call to code no image holds: one line naming the function, its address and the
+//    caller, then exit status 3;
+//  - a read or write through a low pointer (KUSEG, the null page): moved to the KSEG0
+//    mirror of RAM, as on the console.
 #pragma once
 
-#include <cstdint>
-#include <span>
-#include <vector>
+#include <cstddef>
 
 namespace bof3 {
 
-struct DispatchEntry {
-    std::uint32_t address;  // PS1 entry address
-    std::uint32_t size;     // bytes of MIPS code in the retail image
-    std::uint32_t hash;     // FNV-1a of those bytes; 0 when no other image shares the address
-    const char* name;
-    const void* native;     // equals the PS1 address when the function has no native body
-};
+class OverlayRegistry;
 
-// The table to serve, sorted by address (generated: tools/gen_dispatch.py).
-void SetDispatchTable(std::span<const DispatchEntry> table);
+// Installs the fault and trap handler. `on_exit` runs before an unserved call ends the process.
+bool InstallCallRedirect(OverlayRegistry& registry, void (*on_exit)());
 
-// The entry for the function loaded at a PS1 code address, or nullptr.
-const DispatchEntry* FindEntry(std::uint32_t address);
-
-// Installs the fault handler. Call once, before the game runs. A call the port cannot serve
-// prints what was called and from where, runs `on_exit` and ends the process (status 3).
-bool InstallCallRedirect(void (*on_exit)());
-
-// The table's functions with no native body (their units do not compile yet).
-std::vector<const DispatchEntry*> MissingBodies();
+// Calls that reached an image before Refresh had installed it.
+std::size_t FallbackHits();
 
 }  // namespace bof3

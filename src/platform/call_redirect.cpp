@@ -1,27 +1,25 @@
 #include "platform/call_redirect.h"
 
-#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
 #include "platform/address_space.h"
 #include "platform/os.h"
+#include "platform/overlay_registry.h"
 
 namespace bof3 {
 
 namespace {
 
-std::span<const DispatchEntry> g_table;
+OverlayRegistry* g_registry;
 void (*g_on_exit)();
+std::size_t g_fallback_hits;
 
-bool HasNativeBody(const DispatchEntry& e) {
-    return static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(e.native)) != e.address;
-}
-
-std::uint32_t Fnv1a(const std::uint8_t* p, std::uint32_t n) {
-    std::uint32_t h = 0x811C9DC5u;
-    for (std::uint32_t i = 0; i < n; ++i) h = (h ^ p[i]) * 0x01000193u;
-    return h;
+[[noreturn]] void Unserved(const char* what, std::uint32_t address, std::uint32_t caller) {
+    std::fprintf(stderr, "bof3: %s (at 0x%08X, called from host 0x%08X)\n", what, address, caller);
+    if (g_on_exit) g_on_exit();
+    std::fflush(nullptr);
+    std::_Exit(3);
 }
 
 // The register number (ModRM order) an instruction uses as the base of its memory operand,
@@ -31,12 +29,12 @@ std::uint32_t Fnv1a(const std::uint8_t* p, std::uint32_t n) {
 int BaseRegister(const std::uint8_t* ip) {
     for (int n = 0; n < 4; ++n, ++ip) {  // operand size, repeat, segment and lock prefixes
         std::uint8_t b = *ip;
-        if (b != 0x66 && b != 0x67 && b != 0xF0 && b != 0xF2 && b != 0xF3 && b != 0x2E && b != 0x36 &&
-            b != 0x3E && b != 0x26 && b != 0x64 && b != 0x65)
+        if (b != 0x66 && b != 0x67 && b != 0xF0 && b != 0xF2 && b != 0xF3 && b != 0x2E && b != 0x36 && b != 0x3E &&
+            b != 0x26 && b != 0x64 && b != 0x65)
             break;
     }
     std::uint8_t op = *ip++;
-    if (op >= 0xA0 && op <= 0xA3) return -1;                              // mov with an absolute offset
+    if (op >= 0xA0 && op <= 0xA3) return -1;                             // mov with an absolute offset
     if (op == 0xA4 || op == 0xA5 || op == 0xAC || op == 0xAD) return 6;  // movs, lods: esi
     if (op == 0xAA || op == 0xAB || op == 0xAE || op == 0xAF || op == 0xA6 || op == 0xA7) return 7;  // edi
     if (op == 0x0F) {
@@ -76,23 +74,50 @@ bool RebaseLowAccess(os::FaultRegisters& regs, std::uint32_t address) {
     return true;
 }
 
-bool OnFault(os::FaultRegisters& regs, std::uint32_t address) {
-    std::uint32_t pc = *regs.pc;
-    if (InRam(pc)) {
-        const DispatchEntry* entry = FindEntry(pc);
-        if (!entry || !HasNativeBody(*entry)) {
-            std::uint32_t caller = *reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(*regs.gpr[4]));
-            std::fprintf(stderr, "bof3: the game called %s at 0x%08X (from host 0x%08X), which %s\n",
-                         entry ? entry->name : "an unknown function", pc, caller,
-                         entry ? "has no native body yet (its unit does not compile)" : "no image loaded there holds");
-            if (g_on_exit) g_on_exit();
-            std::fflush(nullptr);
-            std::_Exit(3);
-        }
-        // cdecl: the arguments and the return address are already on the stack.
-        *regs.pc = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(entry->native));
-        return true;
+// The return address a call left on the stack.
+std::uint32_t Caller(const os::FaultRegisters& regs) {
+    return *reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(*regs.gpr[4]));
+}
+
+bool OnCallIntoRam(os::FaultRegisters& regs, std::uint32_t pc) {
+    g_registry->Refresh();
+    const ImageFunction* f = g_registry->FunctionAt(pc);
+    const ProgramImage* image = nullptr;
+    if (f && g_registry->InstalledFunctionCovering(pc, &image) == f) {
+        ++g_fallback_hits;
+        return true;  // resume at pc: the hook is there now
     }
+    char what[256];
+    if (!f) {
+        std::snprintf(what, sizeof(what), "the game called code no program image has at that address");
+    } else if (!f->HasBody()) {
+        std::snprintf(what, sizeof(what), "the game called %s, which has no native body yet (its unit does not build)",
+                      f->name);
+    } else {
+        std::snprintf(what, sizeof(what), "the game called %s, but its image is not complete in RAM", f->name);
+    }
+    Unserved(what, pc, Caller(regs));
+}
+
+bool OnTrap(os::FaultRegisters& regs, std::uint32_t address) {
+    const ProgramImage* image = nullptr;
+    const ImageFunction* f = g_registry->InstalledFunctionCovering(address, &image);
+    if (!f) return false;  // not one of ours
+    char what[256];
+    if (address == f->address) {
+        std::snprintf(what, sizeof(what), "the game called %s (%s), which has no native body yet", f->name,
+                      image->name);
+    } else {
+        std::snprintf(what, sizeof(what), "the game jumped into the middle of %s+0x%X (%s)", f->name,
+                      address - f->address, image->name);
+    }
+    Unserved(what, address, Caller(regs));
+}
+
+bool OnFault(os::FaultKind kind, os::FaultRegisters& regs, std::uint32_t address) {
+    if (kind == os::FaultKind::kTrap) return OnTrap(regs, address);
+    const std::uint32_t pc = *regs.pc;
+    if (InRam(pc)) return OnCallIntoRam(regs, pc);
     if (RebaseLowAccess(regs, address)) return true;
     std::fprintf(stderr, "bof3: memory fault at 0x%08X (host pc 0x%08X)\n", address, pc);
     return false;
@@ -100,27 +125,12 @@ bool OnFault(os::FaultRegisters& regs, std::uint32_t address) {
 
 }  // namespace
 
-void SetDispatchTable(std::span<const DispatchEntry> table) { g_table = table; }
-
-const DispatchEntry* FindEntry(std::uint32_t address) {
-    const auto [first, last] = std::ranges::equal_range(g_table, address, {}, &DispatchEntry::address);
-    if (first == last) return nullptr;
-    if (last - first == 1) return &*first;  // one image owns the address
-    for (const DispatchEntry& e : std::ranges::subrange(first, last))
-        if (InRam(address + e.size - 1) && Fnv1a(HostPointer(address), e.size) == e.hash) return &e;
-    return nullptr;
-}
-
-bool InstallCallRedirect(void (*on_exit)()) {
+bool InstallCallRedirect(OverlayRegistry& registry, void (*on_exit)()) {
+    g_registry = &registry;
     g_on_exit = on_exit;
     return os::InstallFaultHandler(OnFault);
 }
 
-std::vector<const DispatchEntry*> MissingBodies() {
-    std::vector<const DispatchEntry*> missing;
-    for (const DispatchEntry& e : g_table)
-        if (!HasNativeBody(e)) missing.push_back(&e);
-    return missing;
-}
+std::size_t FallbackHits() { return g_fallback_hits; }
 
 }  // namespace bof3

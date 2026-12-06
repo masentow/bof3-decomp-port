@@ -1,4 +1,4 @@
-// Tables generated from the decomp at build time: every game function by PS1 address
+// Tables generated from the decomp at build time: every program image and its functions
 // (tools/gen_dispatch.py) and the disc layout with the hashes that identify the release
 // (tools/gen_disc_layout.py, from config/disc.toml). No game bytes, only addresses, sizes
 // and hashes.
@@ -6,12 +6,12 @@
 
 #include <span>
 
-#include "platform/call_redirect.h"
 #include "platform/disc_source.h"
+#include "platform/overlay_registry.h"
 
 namespace bof3::generated {
 
-extern const std::span<const DispatchEntry> kGameFunctions;
+extern const std::span<const ProgramImage> kProgramImages;
 extern const std::span<const LayoutFile> kDiscLayout;
 extern const DiscIdentity kDiscIdentity;
 

@@ -15,9 +15,10 @@ namespace bof3::os {
 namespace {
 
 FaultHandler g_handler;
-struct sigaction g_previous;
+struct sigaction g_previous_segv;
+struct sigaction g_previous_trap;
 
-void OnSegv(int sig, siginfo_t* info, void* context) {
+void OnSignal(int sig, siginfo_t* info, void* context) {
     auto* uc = static_cast<ucontext_t*>(context);
     auto* g = uc->uc_mcontext.gregs;
     static_assert(sizeof(greg_t) == sizeof(std::uint32_t), "a 32-bit host");
@@ -26,14 +27,18 @@ void OnSegv(int sig, siginfo_t* info, void* context) {
                          reinterpret_cast<std::uint32_t*>(&g[REG_ESP]), reinterpret_cast<std::uint32_t*>(&g[REG_EBP]),
                          reinterpret_cast<std::uint32_t*>(&g[REG_ESI]), reinterpret_cast<std::uint32_t*>(&g[REG_EDI])},
                         reinterpret_cast<std::uint32_t*>(&g[REG_EIP])};
-    auto address = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(info->si_addr));
-    if (g_handler && g_handler(regs, address)) return;
-    if (g_previous.sa_flags & SA_SIGINFO) {
-        if (g_previous.sa_sigaction) return g_previous.sa_sigaction(sig, info, context);
-    } else if (g_previous.sa_handler != SIG_DFL && g_previous.sa_handler != SIG_IGN && g_previous.sa_handler) {
-        return g_previous.sa_handler(sig);
+    const bool trap = sig == SIGTRAP;
+    // After int3 the pc is past the opcode.
+    const auto address =
+        trap ? *regs.pc - 1 : static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(info->si_addr));
+    if (g_handler && g_handler(trap ? FaultKind::kTrap : FaultKind::kAccess, regs, address)) return;
+    const struct sigaction& previous = trap ? g_previous_trap : g_previous_segv;
+    if (previous.sa_flags & SA_SIGINFO) {
+        if (previous.sa_sigaction) return previous.sa_sigaction(sig, info, context);
+    } else if (previous.sa_handler != SIG_DFL && previous.sa_handler != SIG_IGN && previous.sa_handler) {
+        return previous.sa_handler(sig);
     }
-    std::signal(SIGSEGV, SIG_DFL);  // re-raised on return: the default crash and core
+    std::signal(sig, SIG_DFL);  // re-raised on return: the default crash
 }
 
 struct Fiber {
@@ -61,11 +66,19 @@ bool InstallFaultHandler(FaultHandler handler) {
     ss.ss_size = sizeof(alt_stack);
     sigaltstack(&ss, nullptr);
     g_handler = handler;
-    struct sigaction sa {};
-    sa.sa_sigaction = OnSegv;
+    struct sigaction sa{};
+    sa.sa_sigaction = OnSignal;
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
     sigemptyset(&sa.sa_mask);
-    return sigaction(SIGSEGV, &sa, &g_previous) == 0;
+    return sigaction(SIGSEGV, &sa, &g_previous_segv) == 0 && sigaction(SIGTRAP, &sa, &g_previous_trap) == 0;
+}
+
+bool SetExecutable(std::uint32_t address, std::uint32_t size, bool executable) {
+    constexpr std::uint32_t kPage = 0x1000u;
+    const std::uint32_t first = address & ~(kPage - 1);
+    const std::uint32_t end = (address + size + kPage - 1) & ~(kPage - 1);
+    const int prot = PROT_READ | PROT_WRITE | (executable ? PROT_EXEC : 0);
+    return mprotect(reinterpret_cast<void*>(static_cast<std::uintptr_t>(first)), end - first, prot) == 0;
 }
 
 bool CreateFiber(int index, FiberEntry entry, std::size_t stack_size) {

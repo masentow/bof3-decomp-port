@@ -179,24 +179,33 @@ def sdk_ranges(decomp: Path, images: list[str]) -> list[tuple[int, int]]:
     return out
 
 
-def write_entries(path: Path, funcs: dict[str, int], sizes: dict[str, int], sdk: list[tuple[int, int]]) -> None:
-    """Resident game functions as dispatch entries; hash 0: one image owns each address.
+def fnv1a(data: bytes) -> int:
+    h = 0x811C9DC5
+    for b in data:
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return h
 
-    Only typed functions (`sizes`) are call targets: an untyped label in a code section is a
-    data table or splat bookkeeping, PROVIDEd for the link but never called. Pieces of SDK
-    library members are left out like the SDK's named functions.
+
+def write_entries(path: Path, decomp: Path, images: list[str], funcs: dict[str, int],
+                  sdk: list[tuple[int, int]]) -> None:
+    """The resident images' functions: {image: [[address, size, fnv1a of the retail bytes, name], ...]}.
+
+    Only typed functions are call targets: an untyped label in a code section is a data table
+    or splat bookkeeping, PROVIDEd for the link but never called. Pieces of SDK library
+    members are left out like the SDK's named functions.
     """
-    rows = [[addr, sizes[name], 0, name] for name, addr in sorted(funcs.items(), key=lambda kv: kv[1])
-            if name in sizes and not any(lo <= addr < hi for lo, hi in sdk)]
-    path.write_text(json.dumps(rows) + "\n")
-
-
-def function_sizes(decomp: Path, images: list[str]) -> dict[str, int]:
-    sizes: dict[str, int] = {}
+    out: dict[str, list] = {}
     for image in images:
-        for s in Elf32(decomp / "build" / "meson" / (image.replace("/", "+") + ".elf")).functions():
-            sizes.setdefault(s.name, s.size)
-    return sizes
+        elf = Elf32(decomp / "build" / "meson" / (image.replace("/", "+") + ".elf"))
+        rows = []
+        for s in elf.functions():
+            if funcs.get(s.name) != s.value or any(lo <= s.value < hi for lo, hi in sdk):
+                continue
+            sec = elf.sections[s.shndx]
+            blob = elf.section_bytes(sec)[s.value - sec.addr: s.value - sec.addr + s.size]
+            rows.append([s.value, s.size, fnv1a(blob), s.name])
+        out[image] = sorted(rows)
+    path.write_text(json.dumps(out) + "\n")
 
 
 def main() -> None:
@@ -240,7 +249,7 @@ def main() -> None:
         out.parent.mkdir(parents=True, exist_ok=True)
     write_cmake(args.cmake_out, args.var, kept, overlays, decomp, unit_fixes)
     write_ld(args.ld_out, data, funcs, address_names(decomp))
-    write_entries(args.entries_out, funcs, function_sizes(decomp, args.image), sdk_ranges(decomp, args.image))
+    write_entries(args.entries_out, decomp, args.image, funcs, sdk_ranges(decomp, args.image))
     print(f"gen_image: resident {len(kept)} units, {len(data)} data symbols pinned, {len(funcs)} functions; "
           f"overlays {len(overlays)} images, {sum(map(len, overlays.values()))} units; "
           f"{len(dropped)} dropped by the probe")

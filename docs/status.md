@@ -1,104 +1,107 @@
 # Status
 
-Checked 2026-12-06 against decomp `0942800` and PsyZ `00fb42e`; `make slice` reproduces it.
+Checked 2026-12-07 against decomp `19ac47e` (the workspace pin) and PsyZ `00fb42e`. `make slice`
+reproduces it.
 
-## Works
+## How far the game runs from source
 
-- **Build.** `make` configures CMake for i686, builds PsyZ and its SDL3, generates the unit
-  list, the address script and the dispatch table from the decomp, and links `bof3`. The
-  executable and `game/00` link: 364 of 369 game units, compiled unmodified as gnu89; 2,019
-  globals pinned at their PS1 addresses; 1,356 functions in the dispatch table.
-- **First run.** Without a disc, the program explains how to point at one (flag, environment
-  or config file) and exits with status 2.
-- **Load.** `SLUS_004.22` is read from the user's CUE/BIN and placed at `0x80096800` in mapped
-  PS1 RAM.
-- **Boot.** `stup2` and `SYS_Main` run natively: runtime init, `ResetGraph`, the SDL3 window
-  (Vulkan; headless with `SDL_VIDEO_DRIVER=offscreen`), the four cooperative game threads on
-  fibers, the main loop's `VSync`/`DrawOTag`/`ClearOTagR` through the shim, the frontend
-  thread.
-- **Disc streaming.** The game's own EMI loader and CD state machine stream the frontend
-  archives through PsyZ's CD emulation, with per-sector interrupts from the shim. Calls
-  through retail handler tables (MIPS addresses) reach native code through the fault
-  dispatcher.
-- **Stops at** the first call into an overlay: `0x801D0C04`, `Title_Update` in GAME.EMI #1
-  (the title screen). Nothing is drawn yet: VRAM is empty at that point.
+- **Reached: the title screen**, from the disc image and from the extracted folder. Its VRAM matches
+  the workspace interpreter (psx-machine running the retail code) at the PS1's 5-bit colour depth:
+  texture pages and the front buffer 100%, the back buffer 99.1% (the blinking prompt).
+- **Then:** with no input the game leaves the title for its attract scene and stops at the first
+  call into `emi/scenario/scena16/00`, whose only unit does not build yet (a `static` definition
+  after a non-static prototype, which the decomp lane is fixing).
+- **Native code only.** Every call through a retail code address lands in a native body through the
+  entry thunks; no original code runs. Calls that reached an image before the registry installed it:
+  0 on the way to the title.
+- **Game functions with no native body:** 2,890 of 11,543 (`bof3 --list-missing`), nearly all in the
+  142 units that do not build as plain C yet.
+- **Stubs hit on the way to the title:** `Exec` (the logo movie is skipped) and `SsSetRVol`;
+  `SsSepSetDecrescendo` after it. Counted and listed at exit.
 
-## Stubbed or skipped
+## Acceptance
 
-| what | where | effect |
-| --- | --- | --- |
-| `Exec` | `src/shim/missing.cpp` | the logo movie (LOGO executable) is skipped |
-| `SsSepSetDecrescendo`, `SsSetRVol`, `SeAutoVol` | `src/shim/missing.cpp` | log once, do nothing |
-| `GetSp`/`SetSp` | `src/shim/kernel.cpp` | the scratchpad stack switch is a no-op (the host stack stays) |
-| thread stacks and `gp` | `src/shim/kernel.cpp` | the PS1 stack addresses are ignored; fibers use native stacks |
-| PsyZ stubs the game calls | PsyZ | `PadStop`, `StCdInterrupt`, `SeAutoPan`, `_bu_init` |
-| the dispatcher on Windows | `src/platform/dispatch.cpp` | Linux only so far |
-| 5 game units | `config/blocked_units.txt` | not compiled; their functions are missing until the decomp fixes below land |
+Faithfulness is measured, not judged by eye. Each check grows with the milestones.
+
+| check        | how                                                                                                                                                                              | state                       |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| picture      | VRAM against psx-machine at the same point, 5-bit exact for uploads, a stated tolerance for drawn frames                                                                         | title: done (`make slice`)  |
+| launch forms | the slice boots from the CUE and from the extracted folder                                                                                                                       | done                        |
+| native only  | zero fallback hits and zero trap hits on the route                                                                                                                               | done to the title           |
+| core         | address space, program images (install, window reuse, the trap, a wrong image), disc sources, PS-X EXE; no game data                                                             | `make check`, CI            |
+| lockstep     | the same input script drives psx-machine and the port; game RAM (globals, heap, scratchpad) compared at frame boundaries, first divergence reported as frame, address and symbol | to build (`tools/lockstep`) |
+| sound        | SPU register writes and key-ons compared as a stream, then a short waveform check                                                                                                | after sound                 |
+| timing       | frame pacing against NTSC 59.94 Hz and the game's frame skipping, jitter reported, the limiter held on high-refresh monitors                                                     | to do                       |
+| saves        | a save from the port loads in an emulator's card image and back, byte-identical blocks                                                                                           | after the memory card       |
+
+Routes for lockstep, in order: boot to title, new game to the first controllable frame, the first
+field map, the first battle, a menu open and close, a save and a load.
+
+## Port code by adapter
+
+Lines including comments, `wc -l`:
+
+| adapter                                             | lines |
+| --------------------------------------------------- | ----: |
+| `address_space`                                     |    50 |
+| `overlay_registry` + `call_hooks`                   |   240 |
+| `call_redirect` (fault fallback, low-pointer reads) |   159 |
+| `disc_source`                                       |   306 |
+| `psx_exe`                                           |    58 |
+| `config`                                            |    92 |
+| `os` (POSIX + Windows)                              |   213 |
+| `main` + `generated.h`                              |   170 |
+| shim: `cd`                                          |   126 |
+| shim: `gpu`                                         |   211 |
+| shim: `kernel`                                      |    80 |
+| shim: `missing` + `stubs`                           |   112 |
 
 ## Backlog, in order
 
-Sizes: S ≈ a day, M ≈ a week, L ≈ several weeks.
-
-1. **Overlays (L).** The next step, and it blocks everything after the title.
-   - Globalise each image's static functions under an image-unique name (`objcopy` on the
-     image's objects), so the dispatch table can name them (S).
-   - Build every overlay image as a PsyZ module with its own address script.
-   - When an address in a shared window is called, find the image by hashing the loaded
-     MIPS bytes against the image's functions, open its module and dispatch.
-   - Start with `game/01` (title), then `game/02+`, `etc/start`, field and battle.
-2. **GPU first frame (M).** Check the shim's packet walk against what PsyZ draws: the title's
-   `LoadImage` uploads and sprites, `PutDispEnv`, and the double-buffer swap. The test is a
-   VRAM dump that matches the console.
-3. **Static or stack GPU packets (S).** Packets outside PS1 RAM lose their upper address bits
-   in a 24-bit link. Scan local prim variables, and if any exist, map a host arena for them
-   or keep their address bits.
-4. **Logo (M).** Build the LOGO executable as a module and run it through `Exec`, MDEC movie
-   included.
-5. **Sound (M).** Implement the four libsnd calls (`SsSepSetDecrescendo`, `SsSetRVol`,
-   `SeAutoVol`, `SeAutoPan`) and check the SEQ/VAB path against PsyZ's SPU.
-6. **The 5 blocked units (S, decomp side).** See the decomp list below.
-7. **Memory card (M).** `_bu_init` and libcard through PsyZ, with saves as card images in the
-   user's data folder.
-8. **Windows (M).** A vectored exception handler for the dispatcher, Win32 fibers,
-   `VirtualAlloc` at fixed addresses (`/LARGEADDRESSAWARE`), and an MSVC or MinGW i686 build.
-9. **Dispatch cost (S, measure first).** Count faults per frame in field and battle; if they
-   cost frame time, cache a patched call site or build a trampoline table.
-10. **Start to finish (L).** Play through. Each crash or divergence becomes a shim fix or a
-    decomp-lane item.
-11. **64-bit form (L, long term).** Waits on the decomp's typed data track. See feasibility
-    section 4, "Alternatives rejected".
+1. **Units that do not build (decomp side).** The decomp lane is landing DECOMP-FIXES.md; each
+   landing shrinks `cmake/unit_fixes.toml` and the dropped list.
+1. **Lockstep oracle.** `tools/lockstep`: psx-machine and the port on one input script, RAM compared
+   per frame. Then a scripted route past the title (start pressed from frame 900).
+1. **Resident statics.** The 44 `static` functions of the executable and GAME.EMI #0 are not in the
+   image table yet; overlays' are.
+1. **Input, CD streams, sound** (SPU, VAB, SEQ through PsyZ; XA from the extracted folder needs
+   PsyZ's read hook for XA, see below), **memory card** as files.
+1. **Logo.** Build the LOGO executable as a module and run it through `Exec`.
+1. **Start to finish.** Each divergence becomes a shim fix or a decomp-lane item.
 
 ## PC quality of life
 
-Port layer only. Each item is off, or keeps the original behaviour, by default wherever it
-changes look or timing. Ordered by value for cost.
+Port layer only; each keeps the original look and timing by default.
 
-| # | item | size | state |
-| --- | --- | --- | --- |
-| 1 | clear first-run message when the disc is missing | S | done |
-| 2 | config file (`bof3.ini` in the user's config folder) | S | done (disc path only) |
-| 3 | window from PsyZ/SDL3; fullscreen toggle | S | window done; toggle to do |
-| 4 | keyboard and any SDL3 gamepad (PsyZ input); remapping in the config | S | PsyZ default mapping; remapping to do |
-| 5 | clean exit (window close, `Psyz_QuitRequested`) and pause on focus loss | S | to do |
-| 6 | frame pacing at the original rate: NTSC 59.94 Hz fields, `VSync(2)` → 29.97 fps game logic | S | PsyZ paces VSync to the monitor; check NTSC timing |
-| 7 | integer scaling and aspect options, 4:3 kept | S | to do (PsyZ video options) |
-| 8 | saves as plain files: memory-card images on disk | M | with backlog 7 |
-| 9 | fast startup (skip the logo by option; disc read rate option) | S | logo skipped for now by necessity |
-| 10 | internal resolution (`Psyz_VideoSetInternalResolution`) | S | to do |
-| 11 | screenshots (`Psyz_VideoAllocVramDump`; display area) | S | full-VRAM dump exists as `--dump-vram` |
-| 12 | optional fast-forward (unlocked VSync and CD rate) | S | to do |
+| item                                                                                | state                   |
+| ----------------------------------------------------------------------------------- | ----------------------- |
+| first-run and wrong-disc message, one line                                          | done                    |
+| settings file `bof3.toml` in the user's folder, portable mode                       | done (disc path)        |
+| drop-in: a .cue argument or the extracted folder beside `bof3`                      | done                    |
+| stub counter at exit; unserved call named with its caller, exit status 3            | done                    |
+| window, fullscreen toggle (Alt+Enter), integer scaling with 4:3                     | window done; rest to do |
+| pad hot-plug, default gamepad and keyboard mapping                                  | PsyZ default mapping    |
+| pause on focus loss, clean exit, `--log` level                                      | to do                   |
+| optional and off: internal resolution, fast-forward, screenshot, frame-time overlay | later                   |
 
-## For the decomp lanes
+## PsyZ notes (upstreamable, not filed)
 
-Each fix is at the declaration or macro level, with bytes unchanged. Until a fix lands, the
-port works around it as the "Port" column says.
+- libcd raises no per-sector DataReady interrupt for `CdlReadN`; the port delivers them from its
+  VSync hook at the drive's rate.
+- XA and CD-DA read the CUE's track file directly; only data sectors go through `Psyz_CdSetReadCB`,
+  so a host serving sectors itself (the extracted folder) gets no XA audio.
+- `Psyz_CdSetReadCB`'s documentation says a negative return falls back to emulation; `CD_ready`
+  treats it as a disk error.
+- GPU and ordering-table records use PsyZ's widened layouts, not PsyQ 3.7's; the shim carries the
+  retail-layout entry points.
 
-| file | problem | smallest fix | port today |
-| --- | --- | --- | --- |
-| `include/psx/mem.h` `KERNEL_RAM` | physical `0x100` is unmappable on a host | under `BOF3_PORT`, use the KSEG0 mirror `0x80000100` | forced-include prelude redefines it |
-| `src/engine/slus/slus.h` `g_CurrentActor` view | cast as lvalue (GCC 2 extension) in `area_party_update.c` | `(*(u8**)&g_CurrentActor)` | unit blocked |
-| `src/engine/cd/lz77/lz77_decode_begin.c` | the HAND_ASM model uses `unk0C`, now `unk_0C` | update the model | unit blocked |
-| `include/slus/data.h` `g_CharSlot` (`actor_owner_run_data_3.c`) | `const` in the definition, not in the header | one declaration | unit blocked |
-| `src/engine/actor/ops/script_ops_stage.c` | int assigned to union `Coord` | assign the union's integer member | unit blocked |
-| `src/engine/game/00/game_00.h` `g_GameAreaId` (`actor_spawn_from_def_row.c`) | `volatile` in one header only | one declaration | unit blocked |
-| everywhere else | 192 static-after-extern sites in 107 units, and the rest of the 145-unit list | feasibility section 2, "Game-side compile errors" | overlays not built yet |
+## What the decomp must keep stable for the port
+
+- `build/meson/compile_commands.json` lists every unit with its include folders.
+- `build/meson/<image>.elf` exists for every image, with typed function symbols (sizes) and the
+  retail bytes.
+- `config/sdk/library-units.jsonl` marks SDK code ranges; `config/disc.toml` lists the disc files
+  with LBA, size and SHA-1.
+- `BOF3_PORT` selects the plain path (HAND_ASM models, no `INCLUDE_ASM`); MATCHING helpers stay
+  under `#if defined(MATCHING)`.
+- Names may change freely: the port generates every name it uses.

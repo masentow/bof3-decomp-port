@@ -1,0 +1,44 @@
+name: check
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: Fetch toml++
+        run: git submodule update --init third_party/tomlplusplus
+      - name: Install the 32-bit toolchain
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib g++-multilib ninja-build libssl-dev:i386
+      - uses: astral-sh/setup-uv@v6
+      - name: make check (no decomp, no game data)
+        run: make check BOF3_DECOMP_DIR=/nonexistent
+
+  windows:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          install: >-
+            git mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-ninja mingw-w64-i686-openssl
+      - name: Fetch toml++
+        run: git submodule update --init third_party/tomlplusplus
+      - name: Build the port core (x86, large-address-aware)
+        run: |
+          cmake -S . -B build/win32 -G Ninja -DBOF3_DECOMP_DIR=/nonexistent
+          cmake --build build/win32 --target bof3_core

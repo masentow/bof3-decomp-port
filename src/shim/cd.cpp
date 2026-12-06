@@ -27,7 +27,7 @@ namespace {
 
 constexpr int kCdlDataReady = 1;
 constexpr double kSectorsPerSecond = 150.0;  // double speed (CdlModeSpeed), 2048-byte sectors
-constexpr int kMaxSectorsPerCall = 16;        // after a stall, catch up gradually
+constexpr int kMaxSectorsPerCall = 16;       // after a stall, catch up gradually
 
 bof3::DiscSource* g_source;
 
