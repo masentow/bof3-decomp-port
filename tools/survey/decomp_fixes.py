@@ -129,7 +129,8 @@ def propose(decomp: Path, d: dict, unit: str) -> tuple[str, str]:
 SEAMS = """## Seams
 
 Where the game source makes a native build awkward, and the small byte-neutral change that would
-make it seamless for any port. Priority order. Counts are from decomp 19ac47e.
+make it seamless for any port. Priority order. Counts are from decomp 19ac47e; item 1 is
+shrinking as the decomp lane lands this list.
 
 1. **GCC 2 leniencies in plain C.** 107 of the 142 units the port drops fail only on a `static`
    definition after a non-static prototype (192 sites); 38 view macros in 34 files are casts used
@@ -137,13 +138,30 @@ make it seamless for any port. Priority order. Counts are from decomp 19ac47e.
    plus a gate that compiles every unit as `gcc -m32 -std=gnu89 -fsyntax-only -DBOF3_PORT`.
    *Removes from the port:* cmake/unit_fixes.toml and the probe's dropped list (today 2,890 of
    11,543 game functions have no native body because of it).
-2. **"An EMI entry finished loading" notification.** Program overlays reach RAM through the game's
-   own streaming steps (EMI_LoadToRam, EMI_LoadCompressed and LZ77_DecodeStep, called from a
-   step table in emi.c), so the port cannot tell when a window's code changed. *Form:* one call,
-   compiled only `#if defined(BOF3_PORT)`, where an entry completes:
-   `PORT_EmiEntryLoaded(archive, entry, dest, size)`. *Removes:* the per-frame window scan and the
-   fault-based fallback for overlay calls; the port installs native entry thunks exactly when an
-   image lands.
+2. **"An EMI archive finished loading" notification (approved in principle).** Program overlays
+   reach RAM through the game's own streaming steps, so the port cannot tell when a window's code
+   changed. Every wait for a load polls `EMI_IsReady()`, which turns true at one assignment:
+   `src/engine/emi/loader/emi.c` in `EMI_UpdateStream`, `*read_progress = 3;`. *Form,* the only
+   such hook, one line after that assignment:
+
+   ```c
+   PORT_EMI_ARCHIVE_LOADED();
+   ```
+
+   defined once in `include/match/match.h` beside `HAND_ASM_MODEL`:
+
+   ```c
+   #if defined(BOF3_PORT)
+   void Port_EmiArchiveLoaded(void);
+   #define PORT_EMI_ARCHIVE_LOADED() Port_EmiArchiveLoaded()
+   #else
+   #define PORT_EMI_ARCHIVE_LOADED() ((void)0)
+   #endif
+   ```
+
+   It expands to nothing in the matching build, so the bytes are unchanged. *Removes:* the window
+   between a load finishing and the port's next refresh, and with it the fault fallback for
+   overlay calls; the port installs the native module the moment the game can use it.
 3. **Scratchpad through one accessor family.** 299 raw `0x1F80xxxx` literals in 13 files beside
    `SCRATCH_PAD` (13 uses), `SELF()` (21,802), `g_Self` (551), `SELF_SET` (290) and `SP_*` (76).
    *Form:* every scratchpad access through `SCRATCH_PAD`-based views in one header. *Removes:* the
@@ -172,9 +190,7 @@ make it seamless for any port. Priority order. Counts are from decomp 19ac47e.
 10. **Platform calls.** Already narrow: VSync 11 calls in 6 files, pad 6 in 4, Cd* 55 in 12, card 8
     in 2, GetSp/SetSp 3 in 1, Exec 1. They go through PsyQ names the port serves. *Form:* none.
 
-Also seen: decomp main at #3529 does not link `emi/battle/battle/03` (Battle_LearnSkill,
-Battle_PickLearner, Battle_CheckInfluenceTarget and D_801EC2E4 have no address rows); the port
-builds against the workspace pin 19ac47e.
+The port builds against decomp main (f2fb58c at this writing).
 """
 
 
