@@ -122,9 +122,14 @@ def main() -> None:
 
     sdk = set(args.sdk.read_text().split()) if args.sdk else set()
 
+    # An SDK function the image's own C defines (the logo carries libpress) is the image's
+    # private copy; PsyZ serves every other SDK name.
+    image_sdk = {s.name for obj in args.objects for s in object_symbols(obj)
+                 if s.shndx != 0 and s.bind != STB_LOCAL and s.name in sdk}
+
     def own(name: str) -> bool:
         if name in sdk:
-            return False
+            return name in image_sdk
         if name in defined:
             return True
         return name in absolute and resident.get(name) != absolute[name]
@@ -137,7 +142,7 @@ def main() -> None:
     for obj in args.objects:
         for s in object_symbols(obj):
             # A name the objects define is the image's own whenever its ELF knows it.
-            if not (own(s.name) or (s.shndx != 0 and s.name in absolute and s.name not in sdk)):
+            if not (own(s.name) or (s.shndx != 0 and s.name in absolute and (s.name not in sdk or s.name in image_sdk))):
                 continue
             if s.shndx == 0:
                 referenced.add(s.name)
