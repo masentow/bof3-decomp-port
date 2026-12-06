@@ -1,0 +1,8 @@
+# Game units the port leaves out until the decomp fixes them (paths from the decomp root).
+# A blocked unit's functions link to their PS1 address; a call reaches the dispatcher,
+# which names the function. Remove a line when the decomp change lands.
+src/engine/area/map/area_party_update.c          # cast as lvalue: slus.h `#define g_CurrentActor ((u8*)g_CurrentActor)`
+src/engine/cd/lz77/lz77_decode_begin.c           # HAND_ASM model uses `unk0C`, now `unk_0C`
+src/engine/slus/actor_owner_run_data_3.c         # `g_CharSlot` defined const, declared non-const in slus/data.h
+src/engine/actor/ops/script_ops_stage.c          # int assigned to union `Coord` (`pos.z = buf[2]`)
+src/engine/actor/task/actor_spawn_from_def_row.c # `g_GameAreaId` volatile in game_00.h, plain in slus/data.h
