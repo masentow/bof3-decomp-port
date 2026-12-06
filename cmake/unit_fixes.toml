@@ -1,8 +1,381 @@
-# Temporary bridges for decomp units that do not build as plain C yet. Each bridges one fix
-# listed in DECOMP-FIXES.md with no change to the game's source or bytes:
-#
-#   ["src/<unit>.c"]
-#   defines = ["NAME=VALUE"]                  # added to the unit's command line
-#   includes = ["header.h", "unit_fixes/x.h"] # forced includes, in order (this folder first)
-#
-# tools/gen_image.py warns when a unit builds without its entry: then delete the entry.
+# Port-side shims: how the port compiles decomp units that do not build as plain C. Written by
+# tools/shim_units.py from the compiler's errors (tools/unit_fixes.py has the kinds); the build
+# applies an entry only when its unit fails without it, and warns when an entry is unused.
+
+["src/overlays/area/area052/13/area052_13.c"]
+declare = ["static void Area_BlockDropColumn(s32 x, s32 y)"]
+
+["src/overlays/area/area080/13/area080_13.c"]
+declare = ["static void* Area_FindFreeSpark(void)"]
+
+["src/overlays/area/area104/14/area_screen.c"]
+declare = ["static void Area_UpdateSubStepByWork0(void)"]
+
+["src/overlays/area/area104/14/area_tidal_caves.c"]
+declare = ["static void Area_InteractStep(void)", "static bool Area_TryFreeFacingStep(void)", "static bool Game_RequestMenuOnInput(void)", "static void Actor_StopMoving(void)", "static bool Actor_TurnByPad(void)", "static void Area_UpdatePanelRun(void)"]
+
+["src/overlays/area/area115/13/area115_13.c"]
+declare = ["static void Area_UpdateSubStepByWork0(void)"]
+
+["src/overlays/area/area121/14/area_screen.c"]
+declare = ["static void Area_RunStep(void)", "static void Area_UpdateSubStepByWork0(void)"]
+
+["src/overlays/area/area121/14/area_steel_beach.c"]
+declare = ["static void Area_InteractStep(void)", "static bool Area_TryFreeFacingStep(void)", "static bool Game_RequestMenuOnInput(void)", "static void Actor_StopMoving(void)", "static bool Actor_TurnByPad(void)", "static void Area_UpdatePanelRun(void)"]
+
+["src/overlays/area/area130/13/area130_13.c"]
+declare = ["static void Area_DrawSpinTriangle(const SpinEffect* spin)"]
+
+["src/overlays/area/area134/13/area134_13.c"]
+declare = ["u8* Area_FindFreeEffectRow(void)"]
+
+["src/overlays/area/area135/14/area135_14.c"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["src/overlays/area/area135/14/area135_14_handlers.c"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["src/overlays/area/area135/14/area_black_ship_gate_handlers.c"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["src/overlays/area/area135/14/area_black_ship_panel_handlers.c"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["src/overlays/area/area135/14/area_black_ship_queue_handlers.c"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["src/overlays/area/area135/14/area_black_ship_walk_handlers.c"]
+includes = ["engine/ui/text/text.h"]
+hide = ["UI_WindowDrawBoxOutline"]
+
+["src/overlays/area/area145/14/area145_14.c"]
+declare = ["static u8 func_801F4CF0(u16 frame)", "static u8 func_801F504C(s32 t, u32 stage)"]
+
+["src/overlays/area/area151/13/area_screen.c"]
+declare = ["static void Area_UpdateSubStepByWork0(void)"]
+
+["src/overlays/area/area174/13/area174_13.c"]
+declare = ["static u16 Area_MyriaRoomScreenAngle(s32* from, s32* to)"]
+
+["src/overlays/area/area175/13/area175_13.c"]
+declare = ["static void Area_DrawSpinTriangle(const SpinEffect* spin)"]
+
+["src/overlays/area/area199/13/area199_13.c"]
+declare = ["static void Area_DrawShadedRing(s32 x, s32 y, s32 radius, s32 shade)", "static void Area_EndSaveDiscDraw(s32 x, s32 y, s32 radius, u8 shade)"]
+
+["src/overlays/battle/battle/15/battle_menu_draw.c"]
+declare = ["static void Battle_DrawSelectionFrame(s16 x, s16 y, s32 width, s16 height, u8 color, u8 mask)"]
+
+["src/overlays/bmagic/magic001/00/bmagic_effect_mode_handlers.c"]
+
+["src/overlays/bmagic/magic006/03/mind_sword.c"]
+declare = ["static void BMagic_MindSwordBladeDrawLead(void)", "static void BMagic_MindSwordBladeDraw(void)"]
+
+["src/overlays/bmagic/magic009/03/chlorine_handlers_2.c"]
+
+["src/overlays/bmagic/magic013/03/bmagic_snap_wave_handlers.c"]
+
+["src/overlays/bmagic/magic021/03/bonebreak.c"]
+declare = ["static void BMagic_BonebreakMoteDrawFan(void)", "static void BMagic_BonebreakMoteDrawRing(void)"]
+
+["src/overlays/bmagic/magic039/03/focus.c"]
+declare = ["static s32 BMagic_FocusPickVariant(void)", "static void BMagic_FocusAuraDrawRing(void)", "static void BMagic_FocusAuraDrawDisc(void)"]
+
+["src/overlays/bmagic/magic040/03/enlighten.c"]
+declare = ["static void BMagic_EnlightenRingStart(void)", "static void BMagic_EnlightenRingShrink(void)", "static void BMagic_EnlightenAnchorToActor(void* task)", "static void BMagic_EnlightenRaysDrawLines(u8 start, u16 radius)", "static void BMagic_EnlightenRaysDrawDisc(void)", "static void BMagic_DrawShrinkingRing(void)"]
+
+["src/overlays/bmagic/magic041/03/berserk.c"]
+declare = ["static void BMagic_BerserkGlowDraw(void)"]
+
+["src/overlays/bmagic/magic043/03/ward_of_light.c"]
+declare = ["static void BMagic_WardOfLightMotePushMatrix(void)"]
+
+["src/overlays/bmagic/magic043/03/ward_of_light_handlers.c"]
+
+["src/overlays/bmagic/magic044/03/evil_eye.c"]
+declare = ["static void BMagic_EvilEyeBeamDrawThin(void)", "static void BMagic_EvilEyeBeamDrawWide(void)"]
+
+["src/overlays/bmagic/magic045/00/bone_dart.c"]
+declare = ["static void BMagic_BoneDartStart(void)"]
+
+["src/overlays/bmagic/magic050/03/pollen.c"]
+declare = ["static void BMagic_PollenMoteDrawFan(void)", "static void BMagic_PollenMoteDrawRing(void)"]
+
+["src/overlays/bmagic/magic052/03/ovum.c"]
+declare = ["static void BMagic_OvumChildUpdate(void)"]
+
+["src/overlays/bmagic/magic053/03/lavaburst.c"]
+declare = ["static void Effect_SetActiveActorMatrix(void)"]
+
+["src/overlays/bmagic/magic056/03/bmagic_sacrifice_dome_step_handlers.c"]
+
+["src/overlays/bmagic/magic060/00/identify.c"]
+declare = ["static void BMagic_IdentifyRoll(void)", "static void Effect_MarkTargetIdentified(void)", "static bool Effect_TargetIsIdentified(void)", "static void BMagic_IdentifyDrawPartyName(void)"]
+
+["src/overlays/bmagic/magic066/03/tsunami.c"]
+declare = ["static void BMagic_TsunamiWaveDraw(void)"]
+
+["src/overlays/bmagic/magic068/03/foretell.c"]
+declare = ["static void BMagic_ForetellOrbDraw(void)"]
+
+["src/overlays/bmagic/magic069/03/influence.c"]
+declare = ["static void BMagic_InfluenceDrawCross(void)"]
+
+["src/overlays/bmagic/magic078/03/leech_power.c"]
+declare = ["static void BMagic_LeechPowerShellDraw(void)"]
+
+["src/overlays/bmagic/magic079/03/drain.c"]
+declare = ["static void BMagic_DrainStart(void)"]
+
+["src/overlays/bmagic/magic080/00/recall.c"]
+declare = ["static void BMagic_RecallStart(void)", "static void BMagic_RecallRun(void)"]
+
+["src/overlays/bmagic/magic081/03/rotten_breath.c"]
+declare = ["static void BMagic_RottenBreathMoteUpdate(void)"]
+
+["src/overlays/bmagic/magic087/03/silence.c"]
+declare = ["static void BMagic_DispatchEffectModeAt6(void)"]
+
+["src/overlays/bmagic/magic093/03/inferno.c"]
+declare = ["static void BMagic_DispatchEffectModeAt4(void)", "static void BMagic_InfernoFlameColumnDrawDisc(void)", "static void BMagic_InfernoFlameColumnDrawBand(void)", "static void BMagic_InfernoTargetCenter(void)"]
+
+["src/overlays/bmagic/magic094/03/frost.c"]
+declare = ["static void BMagic_FrostRingDraw(void)", "static void BMagic_FrostRingSetMatrix(void)", "static void func_801EF710(void)"]
+
+["src/overlays/bmagic/magic096/03/blizzard.c"]
+declare = ["static void BMagic_BlizzardShardSetMatrix(void)", "static void BMagic_BlizzardShardDrawCrystal(void)", "static void BMagic_BlizzardShardDrawFan(void)"]
+
+["src/overlays/bmagic/magic101/03/typhoon.c"]
+declare = ["static void BMagic_TyphoonSpiralSetMatrix(void)"]
+
+["src/overlays/bmagic/magic101/03/typhoon_handlers.c"]
+
+["src/overlays/bmagic/magic105/03/kyrie.c"]
+declare = ["static void BMagic_KyrieStart(void)"]
+
+["src/overlays/bmagic/magic106/03/death.c"]
+declare = ["static void BMagic_DeathStart(void)", "static void BMagic_DeathUpdateMode(void)"]
+
+["src/overlays/bmagic/magic107/03/sleep.c"]
+declare = ["static void BMagic_SleepStart(void)"]
+
+["src/overlays/bmagic/magic110/03/ragnarok.c"]
+declare = ["static void BMagic_RagnarokDrawDisc(void)"]
+
+["src/overlays/bmagic/magic111/03/magic111_03_handlers_2.c"]
+
+["src/overlays/bmagic/magic113/03/bmagic_noting_ring_step_handlers.c"]
+
+["src/overlays/bmagic/magic113/03/noting.c"]
+declare = ["static void BMagic_NotingDrawShadow(void)", "static void BMagic_NotingDrawRing(void)"]
+
+["src/overlays/bmagic/magic116/03/utmost_attack.c"]
+declare = ["static void BMagic_UtmostAttackClearStreaks(void)", "static void func_801EF258(void)"]
+
+["src/overlays/bmagic/magic118/03/bmagic_update_burn_sprites_handlers.c"]
+
+["src/overlays/bmagic/magic120/03/whelp_breath.c"]
+declare = ["static void BMagic_WhelpBreathDrawPuffs(void)"]
+
+["src/overlays/bmagic/magic122/03/flame_breath.c"]
+declare = ["static void BMagic_FlameBreathStart(void)", "static void BMagic_FlameBreathBeamDrawTextured(void)", "static void BMagic_FlameBreathBeamDrawGlow(void)"]
+
+["src/overlays/bmagic/magic124/03/bmagic_effect_mode_handlers.c"]
+
+["src/overlays/bmagic/magic125/03/divine_breath.c"]
+declare = ["static void BMagic_DivineBreathStart(void)", "static void BMagic_DivineBreathBeamDrawDisc(void)"]
+
+["src/overlays/bmagic/magic129/03/bmagic_holocaust_beam_step_handlers.c"]
+
+["src/overlays/bmagic/magic129/03/holocaust.c"]
+declare = ["static void BMagic_HolocaustBeamDraw(void)"]
+
+["src/overlays/bmagic/magic130/03/venom.c"]
+declare = ["static void BMagic_VenomRingDrawFan(void)", "static void BMagic_VenomRingDrawBand(void)"]
+
+["src/overlays/bmagic/magic131/03/bmagic_kaiser_breath_dragon_step_handlers.c"]
+
+["src/overlays/bmagic/magic131/03/kaiser_breath.c"]
+declare = ["static void BMagic_KaiserBreathFreeParticle(void)"]
+
+["src/overlays/bmagic/magic137/03/corona.c"]
+declare = ["static void BMagic_CoronaRayDraw(void)"]
+
+["src/overlays/bmagic/magic143/03/thunder_clap.c"]
+declare = ["static void BMagic_ThunderClapStart(void)"]
+
+["src/overlays/bmagic/magic146/03/noting.c"]
+declare = ["static void BMagic_NotingQuadUpdate(void)"]
+
+["src/overlays/bmagic/magic150/03/eye_beam.c"]
+declare = ["static void BMagic_EyeBeamDrawPath(void)", "static void BMagic_EyeBeamSparksClear(void)"]
+
+["src/overlays/bmagic/magic154/03/bmagic_effect_mode_handlers.c"]
+
+["src/overlays/bmagic/magic158/03/charm.c"]
+declare = ["static void BMagic_DispatchEffectMode(void)"]
+
+["src/overlays/bmagic/magic159/03/gloom.c"]
+declare = ["static void BMagic_GloomDrawFlare(void)"]
+
+["src/overlays/bmagic/magic167/03/effect_brighten_palette.c"]
+declare = ["static void BMagic_LastResortRingDrawDisc(void)", "static void BMagic_LastResortRingDrawBand(void)", "static void BMagic_LastResortBeamDrawColumn(void)", "static void BMagic_LastResortBeamDrawSparks(s32 step)"]
+
+["src/overlays/bmagic/magic213/03/noting.c"]
+declare = ["static void BMagic_NotingSparkleUpdate(void)"]
+
+["src/overlays/bmagic/magic218/03/aura_breath.c"]
+declare = ["static void BMagic_AuraBreathDomeDraw(void)"]
+
+["src/overlays/bmagic/magic219/03/bmagic_magma_breath_record_handlers.c"]
+
+["src/overlays/bmagic/magic219/03/magma_breath.c"]
+declare = ["static void Effect_SetActiveActorMatrix(void)", "static void BMagic_MagmaBreathRecordDrawGlow(void)"]
+
+["src/overlays/bmagic/magic220/03/geo_breath.c"]
+declare = ["static void Effect_SetActiveActorMatrix(void)", "static void BMagic_GeoBreathChildDrawGlow(void)", "static void BMagic_GeoBreathRecordTask(void)"]
+
+["src/overlays/bmagic/magic222/03/bmagic_combustion.c"]
+declare = ["static void BMagic_CombustionDrawWave(void)"]
+
+["src/overlays/bmagic/magic222/03/combustion.c"]
+declare = ["static void BMagic_CombustionDrawShadow(void)"]
+
+["src/overlays/bmagic/magic223/03/tempest.c"]
+declare = ["static void BMagic_TempestGustUpdate(void)"]
+
+["src/overlays/bmagic/magic225/03/temptation.c"]
+declare = ["static void BMagic_TemptationDrawFlash(void)", "static void BMagic_TemptationSlotUpdate(void)"]
+
+["src/overlays/bmagic/magic226/03/meteor_strike.c"]
+declare = ["static void Effect_SetActiveActorMatrix(void)"]
+
+["src/overlays/boss/boss018/16/boss018_16.c"]
+declare = ["static void func_800C2AA4(void)"]
+
+["src/overlays/boss/boss031/13/boss031_13.c"]
+lvalue = ["g_CurrentActor"]
+
+["src/overlays/boss/boss032/16/boss032_16.c"]
+lvalue = ["g_CurrentActor"]
+
+["src/overlays/boss/boss033/16/boss033_16.c"]
+lvalue = ["SELF"]
+
+["src/overlays/boss/boss050/16/boss050_16.c"]
+lvalue = ["SELF"]
+
+["src/overlays/boss/boss052/16/boss052_16.c"]
+lvalue = ["g_CurrentActor"]
+
+["src/overlays/boss/boss054/16/boss054_16.c"]
+lvalue = ["SELF"]
+
+["src/overlays/commu/commu02/08/fairy_casino.c"]
+declare = ["static void FairyCasino_DrawCursorTriangle(s32 x, s32 y)", "static void FairyCasino_DrawFramePiece(s32 x, s32 y, s32 index)", "static void Fairy_DrawHeaderMessage(void)", "static void Fairy_DrawCellSprite(s16 x, s16 y, s32 index)", "static void Fairy_DrawCursorTriangle(s32 x, s32 y, s32 bright)"]
+
+["src/overlays/menu/start/08/menu_load_game.c"]
+lvalue = ["g_SceneFlags"]
+
+["src/overlays/menu/start/08/menu_start.c"]
+includes = ["unit_fixes/party_cursor_view.h"]
+
+["src/overlays/menu/start/08/menu_start_items.c"]
+includes = ["unit_fixes/party_cursor_view.h"]
+hide = ["D_80148594"]
+
+["src/overlays/menu/start/08/menu_start_skills.c"]
+includes = ["unit_fixes/party_cursor_view.h"]
+hide = ["D_80148594"]
+
+["src/overlays/plchar/plp012/00/plchar_run_step_script_garr.c"]
+declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
+
+["src/overlays/plchar/plp025/00/plchar_garr_field_task.c"]
+declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
+
+["src/overlays/plchar/plp026/00/plchar_garr_field_task.c"]
+declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
+
+["src/overlays/plchar/plp247/00/plchar_garr_field_task.c"]
+declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
+
+["src/overlays/plchar/plp257/00/plchar_garr_field_task.c"]
+declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
+
+["src/overlays/plchar/plp267/00/plchar_garr_field_task.c"]
+declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
+
+["src/overlays/plchar/plp278/00/plchar_garr_field_task.c"]
+declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
+
+["src/overlays/plchar/plp27a/00/plchar_garr_field_task.c"]
+declare = ["static s8 PlChar_FindGarrActorSlot(void)", "static s32 PlChar_FollowerInReach(u8 index)"]
+
+["src/overlays/scenario/sce15ef0/00/sce15ef0_00.c"]
+declare = ["static void Scene_Scenario15FanDrawBeamEnd(s32 x, s32 y, s16 radius, u16 angle)"]
+
+["src/overlays/scenario/scena01/00/scene_frame.c"]
+declare = ["u8 Area_StepSparks(void)"]
+
+["src/overlays/scenario/scena02/00/scenario_triggers.c"]
+declare = ["static void func_801FCD14(s32 variant)", "static void func_801FCECC(s32 variant)"]
+
+["src/overlays/scenario/scena04/00/scenario_triggers.c"]
+declare = ["static void func_801F9CFC(void)", "static s32 Scene_ShowMessage(s32 message_index)"]
+
+["src/overlays/scenario/scena05/00/scenario_triggers.c"]
+declare = ["static void func_801FC8A0(s32 variant)"]
+
+["src/overlays/scenario/scena06/00/battle_28.c"]
+declare = ["static void func_801FBC88(void)"]
+
+["src/overlays/scenario/scena07/00/battle_30.c"]
+declare = ["static void func_801FC094(void)"]
+
+["src/overlays/scenario/scena07/00/scenario_triggers.c"]
+declare = ["static void func_801FCFB4(void)", "static void func_801FD000(void)", "static SpawnedActor* func_801FD610(u8 mode)"]
+
+["src/overlays/scenario/scena07/00/scene_frame.c"]
+declare = ["static void Scene_EffectRowStart(u8* effect)"]
+
+["src/overlays/scenario/scena08/00/scenario_triggers.c"]
+declare = ["static void Scene_SpawnTwoPartyActors(void)", "static void Scene_SetUpRei(void)"]
+
+["src/overlays/scenario/scena08/00/scene_frame.c"]
+declare = ["static void Scene_BillboardSpawn(void)", "static void func_801F81F4(u16 value)", "static void func_801F8534(void)"]
+
+["src/overlays/scenario/scena10/00/scena10_00.c"]
+declare = ["static void Scene_PartsBoardDrawWindow(void)", "static void Scene_ModeEnterAreaSetup(void)", "static void Scene_SpawnFromRecord(void)", "static void Scene_ShakeCameraY(void)", "static u16 Scene_Mode2MemberMessage(void)", "static u16 Scene_Mode3MemberMessage(void)"]
+
+["src/overlays/scenario/scena11/00/ingredient_hunt.c"]
+declare = ["static void func_801F82D8(s32 slot)"]
+
+["src/overlays/scenario/scena13/00/scenario_triggers.c"]
+declare = ["static void Scene_ShowCaption(s32 message, u8 frames)", "static void Scene_RestorePalette(void)"]
+
+["src/overlays/scenario/scena13/00/scene_frame.c"]
+declare = ["static void Scene_DrawScreenTint(void)", "static void func_801F8C1C(void)", "static void func_801F8D0C(void)"]
+
+["src/overlays/scenario/scena14/00/caer_xhan_lift.c"]
+declare = ["static void func_801F924C(void)"]
+
+["src/overlays/scenario/scena15/00/character_swap.c"]
+declare = ["static void func_801FC100(void)"]
+
+["src/overlays/scenario/scena15/00/scenario_triggers.c"]
+declare = ["static void func_801FDB84(void)", "static void Scene_ShakeCameraY(s32 shift)"]
+
+["src/overlays/scenario/scena15/00/scene_frame.c"]
+declare = ["static void func_801FA6BC(u8 point)"]
+
+["src/overlays/scenario/scena15/00/teepo_myria_fights.c"]
+declare = ["static void func_801FCA3C(u32 mode)"]
+
+["src/overlays/scenario/scena16/00/scene_setup.c"]
+declare = ["static void Scene_RestorePalette(void)"]

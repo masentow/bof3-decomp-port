@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Port-side shims for decomp units that do not build as plain C, read from cmake/unit_fixes.toml.
+
+Each entry names one unit and says, declaratively, how the port compiles it. The game's source is
+never copied or edited:
+
+    ["src/<unit>.c"]
+    defines = ["NAME=VALUE"]          # -D on the unit's command line
+    includes = ["unit_fixes/x.h"]     # forced includes, in order (cmake/ first)
+    declare = ["static s8 f(void)"]   # declared after the leading includes, before the first call
+    hide = ["NAME"]                   # the unit's own declaration of NAME wins over its headers'
+    lvalue = ["NAME"]                 # the cast view macro NAME is made assignable
+
+`declare` covers a call the 1997 compiler took as an implicit `int f()` before the unit's own
+definition of `f` (a `static` one, or one returning another type): the definition's prototype
+is declared up front. `hide` covers a unit that declares a name with a different type, qualifier or linkage than a
+header it includes (a `static` definition after a header prototype, a `volatile` or `const`
+view): the unit's leading includes are read once with NAME renamed, so only the unit's own
+declaration remains. `lvalue` covers `#define NAME ((T)X)` assigned through (cast-as-lvalue,
+an old-compiler idiom): after the leading includes NAME becomes `(*(T*)&(X))`.
+
+`tools/shim_units.py` derives the entries from the compiler's errors; the build applies an
+entry only to a unit that fails without it.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+INCLUDE = re.compile(r'^\s*#\s*include\s+(["<])([^">]+)[">]')
+CAST_VIEW = re.compile(r"^\s*#\s*define\s+(\w+)(\([^)]*\))?\s+\(\s*\(([^()]+?\**)\s*\)\s*(.+?)\s*\)\s*(?://.*|/\*.*)?$")
+
+
+KINDS = ("defines", "includes", "declare", "hide", "lvalue")
+
+
+@dataclass
+class Fix:
+    unit: Path
+    defines: list[str] = field(default_factory=list)
+    includes: list[str] = field(default_factory=list)
+    declare: list[str] = field(default_factory=list)
+    hide: list[str] = field(default_factory=list)
+    lvalue: list[str] = field(default_factory=list)
+
+    def kinds(self) -> list[str]:
+        return [k for k in KINDS if getattr(self, k)]
+
+    def args(self, toml_dir: Path, gen_dir: Path, search: list[Path]) -> list[str]:
+        """Compiler arguments; writes the unit's generated shim header into gen_dir when needed."""
+        args = [f"-D{d}" for d in self.defines]
+        for inc in self.includes:
+            local = toml_dir / inc
+            args += ["-include", str(local.resolve()) if local.exists() else inc]
+        if self.declare or self.hide or self.lvalue:
+            header = gen_dir / (re.sub(r"[^\w]", "_", str(self.unit)) + ".h")
+            header.parent.mkdir(parents=True, exist_ok=True)
+            text = shim_header(self, search)
+            if not header.exists() or header.read_text() != text:
+                header.write_text(text)
+            args += ["-include", str(header)]
+        return args
+
+
+def guarded(header: Path) -> bool:
+    """Whether the header can be read twice: an include guard or `#pragma once` opens it."""
+    lines = [l.strip() for l in header.read_text(errors="replace").splitlines()]
+    code = [l for l in lines if l and not l.startswith(("/*", "*", "//"))]
+    return bool(code) and (code[0].startswith("#pragma once") or
+                           (code[0].startswith("#ifndef") and len(code) > 1 and code[1].startswith("#define")))
+
+
+def resolve(name: str, quoted: bool, unit: Path, search: list[Path]) -> Path | None:
+    for base in ([unit.parent] if quoted else []) + search:
+        if (base / name).exists():
+            return (base / name).resolve()
+    return None
+
+
+def leading_includes(unit: Path, search: list[Path]) -> list[str]:
+    """The `#include` lines before the unit's first other line, up to the first header that cannot
+    be read twice, each resolved like the unit would."""
+    out = []
+    in_comment = False
+    for line in unit.read_text(errors="replace").splitlines():
+        s = line.strip()
+        if in_comment:
+            in_comment = "*/" not in s
+            continue
+        if not s or s.startswith("//"):
+            continue
+        if s.startswith("/*"):
+            in_comment = "*/" not in s
+            continue
+        m = INCLUDE.match(s)
+        if not m:
+            break
+        found = resolve(m[2], m[1] == '"', unit, search)
+        if found is None or not guarded(found):
+            break
+        out.append(f'"{found}"')
+    return out
+
+
+def cast_view(name: str, files: list[Path]) -> tuple[str, str, str] | None:
+    """(parameters, type, expression) of `#define NAME ((T)X)` in the first of files that has it."""
+    for f in files:
+        for line in f.read_text(errors="replace").splitlines():
+            m = CAST_VIEW.match(line)
+            if m and m[1] == name:
+                return m[2] or "", m[3].strip(), m[4]
+    return None
+
+
+def included_files(unit: Path, search: list[Path], limit: int = 200) -> list[Path]:
+    """The unit and the headers it reaches through quoted includes, in first-seen order."""
+    seen: list[Path] = []
+    todo = [unit]
+    while todo and len(seen) < limit:
+        f = todo.pop(0)
+        if f in seen or not f.exists():
+            continue
+        seen.append(f)
+        for line in f.read_text(errors="replace").splitlines():
+            m = INCLUDE.match(line)
+            if m and m[1] == '"':
+                for base in [f.parent, *search]:
+                    if (base / m[2]).exists():
+                        todo.append((base / m[2]).resolve())
+                        break
+    return seen
+
+
+def shim_header(fix: Fix, search: list[Path]) -> str:
+    lines = [f"/* Generated by tools/unit_fixes.py from cmake/unit_fixes.toml for {fix.unit}. */"]
+    lines += [f"#define {n} bof3_port_hidden_{n}" for n in fix.hide]
+    lines += [f"#include {inc}" for inc in leading_includes(fix.unit, search)]
+    lines += [f"#undef {n}" for n in fix.hide]
+    lines += [f"{d};" for d in fix.declare]
+    files = included_files(fix.unit, search)
+    for n in fix.lvalue:
+        view = cast_view(n, files)
+        if view is None:
+            lines.append(f"#error no cast view macro {n} found")
+            continue
+        params, typ, expr = view
+        lines += [f"#undef {n}", f"#define {n}{params} (*({typ}*)&({expr}))"]
+    return "\n".join(lines) + "\n"
+
+
+def read(path: Path | None, decomp: Path) -> dict[str, Fix]:
+    """Unit path (absolute) -> its fix."""
+    if not path or not path.exists():
+        return {}
+    fixes = {}
+    for unit, row in tomllib.loads(path.read_text()).items():
+        f = decomp / unit
+        fixes[str(f)] = Fix(f, **{k: row.get(k, []) for k in KINDS})
+    return fixes
