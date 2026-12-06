@@ -16,13 +16,19 @@ env -u BOF3_DISC XDG_CONFIG_HOME="$build/no-config" "$exe" >/dev/null 2>&1
 echo "== load SLUS_004.22 from the disc"
 "$exe" --load-only || { echo "FAIL: load"; exit 1; }
 
-echo "== boot to the first overlay call (expected stop: Title_Update in GAME.EMI #1)"
-SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen} timeout 120 "$exe" --dump-vram 600 "$build/vram.ppm" >"$build/slice.log" 2>&1
-grep -v '^\[I\]' "$build/slice.log" | tail -n 8
-if grep -q "call to a PS1 address with no known function: 0x801D0C04" "$build/slice.log"; then
-    echo "OK: the slice reaches the title overlay"
-elif grep -q "VRAM .* written" "$build/slice.log"; then
-    echo "OK: ran 600 frames; VRAM in $build/vram.ppm"
-else
-    echo "FAIL: stopped before the title overlay"; exit 1
+echo "== boot through the overlays to the title screen (900 frames)"
+SDL_VIDEO_DRIVER=${SDL_VIDEO_DRIVER:-offscreen} timeout 180 "$exe" --dump-vram 900 "$build/vram.ppm" >"$build/slice.log" 2>&1
+grep -v '^\[I\]' "$build/slice.log" | grep -v ResetGraph | tail -n 8
+if grep -q "call to a\|memory fault" "$build/slice.log"; then
+    echo "FAIL: a call or access the port cannot serve"; exit 1
 fi
+grep -q "VRAM .* written" "$build/slice.log" || { echo "FAIL: did not reach frame 900"; exit 1; }
+python3 - "$build/vram.ppm" <<'PY' || exit 1
+import sys
+data = open(sys.argv[1], "rb").read()
+pixels = data[data.index(b"255\n") + 4:]
+lit = sum(1 for i in range(0, len(pixels), 3) if pixels[i] | pixels[i + 1] | pixels[i + 2])
+print(f"VRAM pixels drawn or uploaded: {lit}")
+sys.exit(0 if lit > 100000 else 1)
+PY
+echo "OK: overlays run and the title screen is in VRAM"

@@ -14,12 +14,28 @@
 
 namespace bof3 {
 
+namespace {
+
+std::uint32_t Fnv1a(const std::uint8_t* p, std::uint32_t n) {
+    std::uint32_t h = 0x811C9DC5u;
+    for (std::uint32_t i = 0; i < n; ++i) h = (h ^ p[i]) * 0x01000193u;
+    return h;
+}
+
+}  // namespace
+
 const DispatchEntry* FindEntry(std::uint32_t address) {
-    const DispatchEntry* begin = kResidentEntries;
-    const DispatchEntry* end = kResidentEntries + kResidentEntryCount;
+    const DispatchEntry* begin = kDispatchEntries;
+    const DispatchEntry* end = kDispatchEntries + kDispatchEntryCount;
     auto it = std::lower_bound(begin, end, address,
                                [](const DispatchEntry& e, std::uint32_t a) { return e.address < a; });
-    return it != end && it->address == address ? it : nullptr;
+    if (it == end || it->address != address) return nullptr;
+    if (it + 1 == end || (it + 1)->address != address) return it;  // one image owns the address
+    for (; it != end && it->address == address; ++it) {
+        if (!InRam(address + it->size - 1)) continue;
+        if (Fnv1a(RamPointer(address), it->size) == it->hash) return it;
+    }
+    return nullptr;
 }
 
 #if !defined(_WIN32)

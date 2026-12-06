@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Give one overlay image's native objects their own namespace and PS1 addresses.
+
+Overlays reuse names and addresses: hundreds of images load into the same windows, and the
+same name can mean different addresses in different images. Each image's objects are
+rewritten so that every name the image's ELF defines (or sees at an address of its own)
+becomes `<prefix><name>`. Static functions are made global under that name, so the
+dispatch table can reach handler tables' targets. Names the image shares with the
+resident executable stay as they are.
+
+Outputs:
+- `<out>.a`: the renamed objects;
+- `<out>.ld`: `<prefix><name> = 0x...;` for the image's global data (overriding the native
+  definition, so data lives in the bytes the game's loader copies into the window) and for
+  each function or datum the objects reference but the image has no native body for;
+- `<out>.json`: dispatch entries `[address, size, hash, symbol]` for the image's native
+  functions; the hash (FNV-1a over the retail function bytes) tells images apart when
+  several share a window.
+
+    tools/prefix_image.py --elf image.elf --prefix ov_etc_game_01__ --resident gen/resident.ld \
+        --out gen/ov/etc_game_01 a.o b.o
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from elf32 import SHN_ABS, STT_FUNC, Elf32  # noqa: E402
+
+IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+COMPILER_LOCAL = re.compile(r"^(LM\d+|gcc2_compiled\.|__gnu_compiled_c|L\d+)$")
+LD_LINE = re.compile(r"^(?:PROVIDE\()?([A-Za-z_]\w*) = (0x[0-9A-Fa-f]+)\)?;")
+STT_SECTION, STT_FILE = 3, 4
+STB_LOCAL = 0
+
+
+def fnv1a(data: bytes) -> int:
+    h = 0x811C9DC5
+    for b in data:
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def resident_names(path: Path) -> dict[str, int]:
+    out = {}
+    for line in path.read_text().splitlines():
+        m = LD_LINE.match(line)
+        if m:
+            out[m[1]] = int(m[2], 16)
+    return out
+
+
+def image_symbols(elf: Elf32) -> tuple[dict, dict]:
+    """(names defined in the image's sections -> (address, size, is_func), absolute globals -> address)."""
+    seen: dict[str, set] = {}
+    defined: dict[str, tuple[int, int, bool]] = {}
+    absolute: dict[str, int] = {}
+    for s in elf.symbols:
+        if not IDENT.match(s.name) or COMPILER_LOCAL.match(s.name) or s.type in (STT_SECTION, STT_FILE):
+            continue
+        if s.shndx == SHN_ABS:
+            if s.bind != STB_LOCAL:
+                absolute[s.name] = s.value
+            continue
+        if s.shndx == 0 or s.shndx >= len(elf.sections) or not elf.sections[s.shndx].alloc:
+            continue
+        seen.setdefault(s.name, set()).add(s.value)
+        is_func = s.type == STT_FUNC and elf.sections[s.shndx].exec
+        defined[s.name] = (s.value, s.size, is_func)
+    for name, values in seen.items():
+        if len(values) > 1:
+            del defined[name]  # ambiguous inside the image: leave it to the compiler
+    return defined, absolute
+
+
+def function_hashes(elf: Elf32, defined: dict) -> dict[str, tuple[int, int]]:
+    """name -> (size, hash) of each defined function's retail bytes."""
+    starts = sorted({v[0] for v in defined.values() if v[2]})
+    out = {}
+    for name, (addr, size, is_func) in defined.items():
+        if not is_func:
+            continue
+        for sec in elf.sections:
+            if sec.alloc and sec.exec and sec.addr <= addr < sec.addr + sec.size:
+                if size == 0:
+                    later = [a for a in starts if a > addr]
+                    size = min(later[0] if later else sec.addr + sec.size, sec.addr + sec.size) - addr
+                blob = elf.section_bytes(sec)[addr - sec.addr: addr - sec.addr + size]
+                out[name] = (size, fnv1a(blob))
+                break
+    return out
+
+
+def object_symbols(path: Path) -> list:
+    return [s for s in Elf32(path).symbols if IDENT.match(s.name) and s.type not in (STT_SECTION, STT_FILE)]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--elf", type=Path, required=True)
+    ap.add_argument("--prefix", required=True)
+    ap.add_argument("--resident", type=Path, required=True, help="the resident images' address script")
+    ap.add_argument("--sdk", type=Path, help="SDK names, never renamed: PsyZ and the shim define them")
+    ap.add_argument("--objcopy", default="objcopy")
+    ap.add_argument("--ar", default="ar")
+    ap.add_argument("--out", type=Path, required=True, help="output path without extension")
+    ap.add_argument("objects", nargs="*", type=Path)
+    args = ap.parse_args()
+
+    elf = Elf32(args.elf)
+    defined, absolute = image_symbols(elf)
+    resident = resident_names(args.resident)
+    hashes = function_hashes(elf, defined)
+
+    sdk = set(args.sdk.read_text().split()) if args.sdk else set()
+
+    def own(name: str) -> bool:
+        if name in sdk:
+            return False
+        if name in defined:
+            return True
+        return name in absolute and resident.get(name) != absolute[name]
+
+    renamed: set[str] = set()
+    native_funcs: set[str] = set()
+    native_data: set[str] = set()
+    local_funcs: set[str] = set()
+    referenced: set[str] = set()
+    for obj in args.objects:
+        for s in object_symbols(obj):
+            # A name the objects define is the image's own whenever its ELF knows it.
+            if not (own(s.name) or (s.shndx != 0 and s.name in absolute and s.name not in sdk)):
+                continue
+            if s.shndx == 0:
+                referenced.add(s.name)
+                renamed.add(s.name)
+            elif s.bind == STB_LOCAL:
+                # Static data stays as it is: the assembler turned its references into
+                # section-relative ones, so a new name would not move it.
+                if s.type == STT_FUNC:
+                    local_funcs.add(s.name)
+                    native_funcs.add(s.name)
+                    renamed.add(s.name)
+            else:
+                (native_funcs if s.type == STT_FUNC else native_data).add(s.name)
+                renamed.add(s.name)
+
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    lib = args.out.with_suffix(".a")
+    with tempfile.TemporaryDirectory(dir=args.out.parent) as tmp:
+        tmpdir = Path(tmp)
+        syms = tmpdir / "redefine.txt"
+        syms.write_text("".join(f"{n} {args.prefix}{n}\n" for n in sorted(renamed)))
+        glob = [f"--globalize-symbol={args.prefix}{n}" for n in sorted(local_funcs)]
+        outs = []
+        for i, obj in enumerate(args.objects):
+            out = tmpdir / f"{i:04d}_{obj.name}"
+            subprocess.run([args.objcopy, f"--redefine-syms={syms}", *glob, str(obj), str(out)], check=True)
+            outs.append(str(out))
+        if lib.exists():
+            lib.unlink()
+        if outs:
+            subprocess.run([args.ar, "rcs", str(lib) + ".tmp", *outs], check=True)
+            shutil.move(str(lib) + ".tmp", lib)
+        else:
+            subprocess.run([args.ar, "rcs", str(lib)], check=True)
+
+    lines = [f"/* Generated by tools/prefix_image.py for {args.elf.name}; never edit. */"]
+    for name in sorted(renamed):
+        if name in native_funcs:
+            continue
+        addr = defined[name][0] if name in defined else absolute[name]
+        if name in native_data or name in referenced:
+            lines.append(f"{args.prefix}{name} = 0x{addr:08X};")
+    args.out.with_suffix(".ld").write_text("\n".join(lines) + "\n")
+
+    entries = []
+    for name in sorted(native_funcs):
+        if name in defined and defined[name][2] and name in hashes:
+            size, h = hashes[name]
+            entries.append([defined[name][0], size, h, args.prefix + name])
+    args.out.with_suffix(".json").write_text(json.dumps(entries) + "\n")
+
+
+if __name__ == "__main__":
+    main()
