@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -61,6 +62,21 @@ void Load(const std::vector<std::uint8_t>& code) { std::memcpy(HostPointer(kWind
 
 int CallAt(std::uint32_t address) { return reinterpret_cast<int (*)()>(static_cast<std::uintptr_t>(address))(); }
 
+// The exit status of a child process that calls `address` (a call the port cannot serve ends
+// the process, so it runs in a child with its message silenced).
+int ExitStatusOfCall(std::uint32_t address) {
+    const pid_t child = fork();
+    if (child == 0) {
+        const int null = open("/dev/null", O_WRONLY);
+        dup2(null, STDERR_FILENO);
+        CallAt(address);
+        _exit(0);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
 void TestProgramImages() {
     const auto code_a = RetailCode(0x10);
     const auto code_b = RetailCode(0x80);
@@ -100,18 +116,9 @@ void TestProgramImages() {
     CHECK(registry.MissingBodies().size() == 1);
 
     // A jump into the middle of a function, and a call to one with no native body, stop
-    // with status 3 (in a child, since they end the process).
-    for (std::uint32_t target : {kWindow + 8, kWindow + kFunctionSize}) {
-        const pid_t child = fork();
-        if (child == 0) {
-            std::freopen("/dev/null", "w", stderr);
-            CallAt(target);
-            _exit(0);
-        }
-        int status = 0;
-        waitpid(child, &status, 0);
-        CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 3);
-    }
+    // with status 3.
+    CHECK(ExitStatusOfCall(kWindow + 8) == 3);
+    CHECK(ExitStatusOfCall(kWindow + kFunctionSize) == 3);
 
     // Bytes that are neither image: nothing is installed, and a call stops with status 3.
     auto wrong = code_a;
@@ -119,15 +126,7 @@ void TestProgramImages() {
     Load(wrong);
     CHECK(registry.Refresh() == 0);
     CHECK(!registry.IsInstalled(images[0]) && !registry.IsInstalled(images[1]));
-    const pid_t child = fork();
-    if (child == 0) {
-        std::freopen("/dev/null", "w", stderr);
-        CallAt(kWindow);
-        _exit(0);
-    }
-    int status = 0;
-    waitpid(child, &status, 0);
-    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 3);
+    CHECK(ExitStatusOfCall(kWindow) == 3);
 }
 
 void TestPsxExe() {
