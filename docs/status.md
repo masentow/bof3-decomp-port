@@ -1,6 +1,6 @@
 # Status
 
-Checked 2026-12-07 against decomp `082c841` and PsyZ `00fb42e`. `make check` with `BOF3_DISC` set
+Checked 2026-12-07 against decomp `e5ea0ae` and PsyZ `00fb42e`. `make check` with `BOF3_DISC` set
 reproduces the measured lines.
 
 ## Definition of done
@@ -77,6 +77,14 @@ Optional and off by default, except the presentation basics: the IN and OPT rows
 | frames in lockstep on the route (boot, title, new game, field map)  |      0 |                                    0 |
 | hacks (the table below)                                             |      — | 60 shimmed units, 1 patch, 0 dropped |
 
+Pointer-clean counters (the design study of 2026-12-07; they fall as the decomp types its data):
+
+| counter                                         |    now |
+| ----------------------------------------------- | -----: |
+| untyped pointer words in retail data            | 10,755 |
+| arena uses (pointers into game-managed buffers) |   ~470 |
+| pointer/integer cast sites in the game's C      |  1,837 |
+
 `bof3 --list-missing` lists only the 112 SDK copies inside the logo program, which the port skips
 (`Exec` stub). The last unit (`scena07/00/scenario_triggers.c`) builds through
 `patches/0001-scena07-file-scope-declaration.patch`; the 44 resident statics reach native code
@@ -107,10 +115,10 @@ current decomp no longer needs.
 | stub: `SsSepSetDecrescendo`                       |           1 | should fade one SEP sequence's volume down over a number of ticks; logs once when hit                                                                                                                    | implement it                                                                 |
 | stub: `SsSetRVol`                                 |           1 | should set the SPU reverb depth (left, right); logs once when hit                                                                                                                                        | implement it                                                                 |
 | stub: `SeAutoVol`                                 |           1 | should ramp a sound effect's volume over time; logs once when hit                                                                                                                                        | implement it                                                                 |
-| fault handler: low read                           |           1 | `EMI_NextEntry` (emi.c:329) reads 0x00000000; the host cannot map page 0                                                                                                                                 | a port-side shim of that read, or the decomp's fix                           |
+| fault handler: low read                           |           1 | `EMI_NextEntry` (emi.c:335) reads 0x00000000; the host cannot map page 0                                                                                                                                 | a port-side shim of that read, or the decomp's fix                           |
 | unit the port cannot build                        |           1 | `src/overlays/scenario/scena07/00/scenario_triggers.c`: scenario_triggers.c:13: invalid storage class for function ‘func_801FD610’                                                                       | the decomp change in DECOMP-FIXES.md                                         |
 | port patch to a game unit (`patches/`)            |           1 | `0001-scena07-file-scope-declaration.patch`: what no forced include can express                                                                                                                          | each header names the decomp change that drops it                            |
-| resident static aliased (`bof3_static_<ADDR>`)    |          44 | a retail table points at a `static` of the executable or GAME.EMI #0                                                                                                                                     | stays: the alias is how the image table names a file-local function          |
+| resident static aliased (`bof3_static_<ADDR>`)    |         103 | a retail table points at a `static` of the executable or GAME.EMI #0                                                                                                                                     | stays: the alias is how the image table names a file-local function          |
 | compiler switches that keep the PS1 meaning       |           2 | `-fno-aggressive-loop-optimizations`: retail loops index past a declared size (`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`                                     | the decomp declares the retail sizes                                         |
 | fault handler: call before install                | 1 mechanism | a call reaching an image the EMI hook has not installed; never hit to frame 3000                                                                                                                         | deleted once the lockstep routes show it is never hit                        |
 | thunk traps (`int3` after each entry thunk)       | 1 mechanism | stops a jump into the middle of a function or a call with no native body, by name                                                                                                                        | stays as a diagnostic; never hit on a passing route                          |
@@ -176,15 +184,19 @@ points alone are 367 lines.
   actor slots of a 30-entry array; `-fno-aggressive-loop-optimizations` closes the class, and
   `tools/survey.py bounds` lists the 480 sites in 106 files where retail indexes past a declared
   size. Program images install from the EMI hook; no call reached an image before its install.
-- **Stubs hit to frame 3000:** `Exec` (the logo movie is skipped), `SsSetRVol`,
-  `SsSepSetDecrescendo`. Low reads: `EMI_NextEntry` (0x0) and `Area_DrawGridActors` (0x32, the actor
-  key read before the bound check; faithful on the PS1).
+- **With random input (`--seed`)** a new game reaches the name entry. Every seed tried (1, 1001,
+  2001, 3001) then hangs entering area 24 (`emi/world00/area024/14`): `Area_RunSetupChainBody` loops
+  on a setup opcode its switch does not handle, so the script cursor is out of step with the data.
+  The per-function differential test is the way to find which function moved it.
+- **Stubs hit:** `Exec` (the logo movie is skipped), `SsSetRVol`, `SsSepSetDecrescendo`. Low reads:
+  `EMI_NextEntry` (0x0) and `Area_DrawGridActors` (0x32, the actor key read before the bound check;
+  faithful on the PS1).
 
 ## Backlog, in order
 
 1. Bridge (`--bridge`, never in a release): an interpreter runs functions with no native body and
    logs them.
-1. Headless soak: attract mode plus random input, crash log triaged in batches.
+1. The area-24 hang under random input (above).
 1. Lockstep: `tools/lockstep`, psx-machine and the port on one input script, RAM compared per frame.
 1. The route: new game to the first field map; then save backends and `bof3 save` at the first save
    point.
