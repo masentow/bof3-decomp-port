@@ -4,9 +4,10 @@
 Reads the probe command and the dropped list the last configure wrote (build/<dir>/gen), compiles
 each dropped unit, turns each error it knows into a shim (see tools/unit_fixes.py), and repeats
 until the unit builds or an error is left that no shim covers. Writes every entry that makes its
-unit build, and the units that still fail with their first error to gen/unfixed.tsv.
+unit build, drops the entries of units that now build without one, and writes the units that still
+fail, with their first error, to gen/unfixed.tsv.
 
-    tools/shim_units.py --build build/i686
+    tools/shim_units.py --build build/i686 [--check]
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from unit_fixes import Fix, cast_view, included_files, read  # noqa: E402
+from unit_fixes import INCLUDE, Fix, cast_view, included_files, read  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 TOML = ROOT / "cmake" / "unit_fixes.toml"
@@ -68,6 +69,25 @@ def assigned_view(path: str, line: int, files: list[Path]) -> str | None:
     return None
 
 
+def header_includes(header: str, search: list[Path]) -> list[str]:
+    """The quoted includes of `header` that resolve through the unit's include folders."""
+    names = []
+    for line in Path(header).read_text(errors="replace").splitlines():
+        m = INCLUDE.match(line)
+        if m and m[1] == '"' and any((base / m[2]).exists() for base in search):
+            names.append(m[2])
+    return names
+
+
+def include_name(header: str, search: list[Path]) -> str | None:
+    """How the unit's include folders name `header`."""
+    path = Path(header).resolve()
+    for base in search:
+        if path.is_relative_to(base.resolve()):
+            return str(path.relative_to(base.resolve()))
+    return None
+
+
 def learn(
     fix: Fix,
     file: str,
@@ -93,12 +113,27 @@ def learn(
     previous = next(((f, n) for f, n in notes if n.startswith("previous")), ("", ""))
     if msg.startswith("static declaration") or "implicit declaration" in previous[1]:
         decl = definition(file, line, name)
-        if not decl or decl in fix.declare:
+        if not decl or decl in fix.declare or decl in fix.declare_first:
             return False
+        if "implicit" in previous[1] and Path(previous[0]).suffix == ".h":
+            # Called in a header's inline body: declared before that header, after its includes.
+            fix.declare_first.append(decl)
+            fix.includes += [
+                i for i in header_includes(previous[0], search) if i not in fix.includes
+            ]
+            return True
         fix.declare.append(decl)
         if "implicit" not in previous[1] and previous[0] and Path(previous[0]).suffix == ".h":
             # A header's prototype ahead of the unit's static one: the static one is read first.
             fix.hide.append(name)
+        return True
+    if Path(file).suffix == ".h" and previous[0].endswith(".h") and previous[0] != file:
+        # Two headers disagree: the earlier one's declaration is hidden.
+        header = include_name(previous[0], search)
+        entry = f"{header} {name}"
+        if not header or entry in fix.hide_in:
+            return False
+        fix.hide_in.append(entry)
         return True
     if name in fix.hide:
         return False
@@ -144,6 +179,7 @@ def entry(rel: str, fix: Fix) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--build", type=Path, required=True)
+    ap.add_argument("--check", action="store_true", help="fail when the file would change")
     args = ap.parse_args()
     gen = args.build / "gen"
     probe = json.loads((gen / "probe.json").read_text())
@@ -157,7 +193,9 @@ def main() -> None:
             pool.map(lambda f: derive(units[f], base, gen / "unit_fixes", existing.get(f)), dropped)
         )
 
-    fixes = {f: fx for f, fx in existing.items()}
+    # An entry stays only while its unit needs it: units that build plain lose theirs.
+    needed = set(probe.get("shimmed", []))
+    fixes = {f: fx for f, fx in existing.items() if f in needed}
     unfixed = []
     for f, (fix, why) in zip(dropped, results, strict=False):
         if fix:
@@ -165,7 +203,13 @@ def main() -> None:
         else:
             unfixed.append((str(Path(f).relative_to(decomp)), why))
     body = [entry(str(Path(f).relative_to(decomp)), fx) for f, fx in sorted(fixes.items())]
-    TOML.write_text(HEADER + "\n" + "\n\n".join(body) + "\n")
+    text = HEADER + "\n" + "\n\n".join(body) + "\n"
+    if args.check:
+        if TOML.read_text() != text:
+            sys.exit("shim_units: cmake/unit_fixes.toml is out of date; run make shims")
+        print(f"shim_units: cmake/unit_fixes.toml is current ({len(fixes)} entries)")
+        return
+    TOML.write_text(text)
     (gen / "unfixed.tsv").write_text("".join(f"{u}\t{why}\n" for u, why in unfixed))
     counts: dict[str, int] = {}
     for fx in fixes.values():

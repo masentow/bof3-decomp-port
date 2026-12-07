@@ -293,6 +293,7 @@ def main() -> None:
                     "cc": shlex.split(args.probe_cc),
                     "flags": shlex.split(args.probe_flags),
                     "units": [u for u in all_units if u["file"] in dropped],
+                    "shimmed": sorted(shimmed),
                 }
             )
         )
