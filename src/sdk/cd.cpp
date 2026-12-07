@@ -7,7 +7,7 @@
 // its archives from that callback (CD_OnReady). PsyZ serves data reads by polling and
 // raises no per-sector interrupt, so the port delivers them once per frame at the drive's
 // rate.
-#include "shim/cd.h"
+#include "sdk/cd.h"
 
 #include <chrono>
 #include <cstdio>
@@ -15,7 +15,7 @@
 
 #include <psyz/cd.h>
 
-#include "platform/disc_source.h"
+#include "core/disc_source.h"
 
 extern "C" {
 typedef void (*CdlCB)(unsigned char, unsigned char*);

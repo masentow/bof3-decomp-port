@@ -1,11 +1,11 @@
-#include "platform/call_redirect.h"
+#include "dev/call_redirect.h"
 
 #include <cstdio>
 #include <cstdlib>
 
-#include "platform/address_space.h"
-#include "platform/os.h"
-#include "platform/overlay_registry.h"
+#include "core/address_space.h"
+#include "core/overlay_registry.h"
+#include "dev/fault.h"
 
 namespace bof3 {
 
@@ -55,7 +55,7 @@ int BaseRegister(const std::uint8_t* ip) {
 // map the low copy (retail reads through null pointers that point at kernel RAM on the
 // console). Moving the base register to the KSEG0 copy and retrying gives the console's
 // result.
-bool RebaseLowAccess(os::FaultRegisters& regs, std::uint32_t address) {
+bool RebaseLowAccess(dev::FaultRegisters& regs, std::uint32_t address) {
     if (address >= kRamSize) return false;
     int reg = BaseRegister(HostPointer(*regs.pc));
     if (reg < 0 || reg == 4) return false;
@@ -75,11 +75,11 @@ bool RebaseLowAccess(os::FaultRegisters& regs, std::uint32_t address) {
 }
 
 // The return address a call left on the stack.
-std::uint32_t Caller(const os::FaultRegisters& regs) {
+std::uint32_t Caller(const dev::FaultRegisters& regs) {
     return *reinterpret_cast<const std::uint32_t*>(static_cast<std::uintptr_t>(*regs.gpr[4]));
 }
 
-bool OnCallIntoRam(os::FaultRegisters& regs, std::uint32_t pc) {
+bool OnCallIntoRam(dev::FaultRegisters& regs, std::uint32_t pc) {
     g_registry->Refresh();
     const ImageFunction* f = g_registry->FunctionAt(pc);
     const ProgramImage* image = nullptr;
@@ -99,7 +99,7 @@ bool OnCallIntoRam(os::FaultRegisters& regs, std::uint32_t pc) {
     Unserved(what, pc, Caller(regs));
 }
 
-bool OnTrap(os::FaultRegisters& regs, std::uint32_t address) {
+bool OnTrap(dev::FaultRegisters& regs, std::uint32_t address) {
     const ProgramImage* image = nullptr;
     const ImageFunction* f = g_registry->InstalledFunctionCovering(address, &image);
     if (!f) return false;  // not one of ours
@@ -114,8 +114,8 @@ bool OnTrap(os::FaultRegisters& regs, std::uint32_t address) {
     Unserved(what, address, Caller(regs));
 }
 
-bool OnFault(os::FaultKind kind, os::FaultRegisters& regs, std::uint32_t address) {
-    if (kind == os::FaultKind::kTrap) return OnTrap(regs, address);
+bool OnFault(dev::FaultKind kind, dev::FaultRegisters& regs, std::uint32_t address) {
+    if (kind == dev::FaultKind::kTrap) return OnTrap(regs, address);
     const std::uint32_t pc = *regs.pc;
     if (InRam(pc)) return OnCallIntoRam(regs, pc);
     if (RebaseLowAccess(regs, address)) return true;
@@ -128,7 +128,7 @@ bool OnFault(os::FaultKind kind, os::FaultRegisters& regs, std::uint32_t address
 bool InstallCallRedirect(OverlayRegistry& registry, void (*on_exit)()) {
     g_registry = &registry;
     g_on_exit = on_exit;
-    return os::InstallFaultHandler(OnFault);
+    return dev::InstallFaultHandler(OnFault);
 }
 
 std::size_t FallbackHits() { return g_fallback_hits; }

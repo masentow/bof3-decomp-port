@@ -34,7 +34,10 @@ struct ProgramImage {
 
 class OverlayRegistry {
 public:
-    explicit OverlayRegistry(std::span<const ProgramImage> images);
+    // Lets the CPU run (or stops it running) the pages that hold [address, address + size).
+    using SetExecutableFn = bool (*)(std::uint32_t address, std::uint32_t size, bool executable);
+
+    OverlayRegistry(std::span<const ProgramImage> images, SetExecutableFn set_executable);
 
     // Forgets installed images whose code the game has overwritten, then installs every image
     // whose retail code is complete in RAM. Returns how many it installed.
@@ -56,6 +59,7 @@ private:
     void CountExecutablePages(const ProgramImage& image, int delta);
 
     std::span<const ProgramImage> images_;
+    SetExecutableFn set_executable_;
     std::vector<const ProgramImage*> installed_;
     std::vector<std::pair<const ImageFunction*, const ProgramImage*>> by_address_;
     std::unordered_map<std::uint32_t, int> executable_pages_;  // page -> installed images using it

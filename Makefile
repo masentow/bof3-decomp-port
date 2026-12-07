@@ -2,7 +2,7 @@
 # checkout; without one, build and check cover the port core and its tests only.
 BUILD_DIR ?= build/i686
 BOF3_DECOMP_DIR ?= $(abspath ../bof3/decomp)
-CPP_SOURCES = $(shell git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'cmake/*.h' | grep -v '^src/shim/psyq37/')
+CPP_SOURCES = $(shell git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'cmake/*.h' | grep -v '^src/sdk/psyq37/')
 CMAKE_SOURCES = CMakeLists.txt cmake/game.cmake
 MD_SOURCES = README.md docs/*.md
 CLANG_FORMAT = uvx --quiet clang-format@20.1.8

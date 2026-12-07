@@ -1,0 +1,49 @@
+#include "core/options.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+
+#define TOML_EXCEPTIONS 0
+#include <toml++/toml.hpp>
+
+namespace bof3 {
+
+Options ParseOptions(int argc, char** argv) {
+    Options options;
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (arg == "--disc" && i + 1 < argc) {
+            options.disc = argv[++i];
+        } else if (arg == "--load-only") {
+            options.load_only = true;
+        } else if (arg == "--list-missing") {
+            options.list_missing = true;
+        } else if (arg == "--dump-vram" && i + 2 < argc) {
+            options.dump_after = std::strtol(argv[++i], nullptr, 10);
+            options.dump_path = argv[++i];
+        } else if (!arg.starts_with("-") && std::filesystem::path(arg).extension() == ".cue") {
+            options.disc = arg;
+        }
+    }
+    return options;
+}
+
+Settings ReadSettings(const std::filesystem::path& file) {
+    std::error_code ec;
+    if (file.empty() || !std::filesystem::exists(file, ec)) return {};
+    toml::parse_result parsed = toml::parse_file(file.string());
+    if (!parsed) {
+        std::fprintf(stderr, "bof3: %s: %s\n", file.string().c_str(), parsed.error().description().data());
+        return {};
+    }
+    return Settings{.disc = parsed["disc"].value_or(std::string{})};
+}
+
+std::vector<std::filesystem::path> DiscCandidates(const Options& options, const Settings& settings,
+                                                  const std::filesystem::path& exe_dir,
+                                                  const std::filesystem::path& current_dir) {
+    return {options.disc, exe_dir, current_dir, settings.disc};
+}
+
+}  // namespace bof3

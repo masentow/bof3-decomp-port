@@ -1,9 +1,9 @@
-#include "platform/psx_exe.h"
+#include "core/psx_exe.h"
 
 #include <cstdio>
 #include <cstring>
 
-#include "platform/address_space.h"
+#include "core/address_space.h"
 
 namespace bof3 {
 

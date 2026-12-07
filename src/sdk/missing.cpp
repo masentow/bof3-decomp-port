@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 
-#include "shim/stubs.h"
+#include "sdk/stubs.h"
 
 extern "C" {
 // PsyZ's libsnd internals (PsyQ decomp, libsnd_private.h).

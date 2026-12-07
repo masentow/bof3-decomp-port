@@ -25,31 +25,58 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
 
-# --- The port core: the PS1 address space, program images, the disc -------------------
+# --- Layers (docs/architecture.md). Each target sees only the headers of what it links.
+set(BOF3_WARNINGS -Wall -Wextra -Werror)
+set(BOF3_OS_SUFFIX $<IF:$<BOOL:${WIN32}>,windows,posix>)
+
+# os: PS1 memory at fixed addresses and page protection; nothing else is OS-specific.
+add_library(bof3_os STATIC src/os/memory_${BOF3_OS_SUFFIX}.cpp)
+target_include_directories(bof3_os PUBLIC src/os/include)
+
+# core: the address space model, the PS-X EXE loader, program images and their thunks, the
+# disc sources, options. No SDL, no PsyZ, no OS headers; unit-tested.
 add_library(
     bof3_core
     STATIC
-    src/platform/address_space.cpp
-    src/platform/call_hooks.cpp
-    src/platform/call_redirect.cpp
-    src/platform/disc_source.cpp
-    src/platform/overlay_registry.cpp
-    src/platform/psx_exe.cpp
-    $<IF:$<BOOL:${WIN32}>,src/platform/os_windows.cpp,src/platform/os_posix.cpp>
+    src/core/address_space.cpp
+    src/core/call_hooks.cpp
+    src/core/disc_source.cpp
+    src/core/options.cpp
+    src/core/overlay_registry.cpp
+    src/core/psx_exe.cpp
 )
-target_include_directories(bof3_core PUBLIC src)
-target_compile_options(
+target_include_directories(bof3_core PUBLIC src/core/include)
+target_include_directories(
     bof3_core
-    PUBLIC -fno-exceptions -fno-rtti
-    PRIVATE -Wall -Wextra -Werror
+    SYSTEM
+    PRIVATE third_party/tomlplusplus/include
 )
 target_link_libraries(bof3_core PUBLIC OpenSSL::Crypto)
+
+# dev: diagnostics behind the fault and trap hook (an unserved call named, the fallback
+# install, low-pointer reads); later the bridge interpreter and lockstep.
+add_library(
+    bof3_dev
+    STATIC
+    src/dev/call_redirect.cpp
+    src/dev/fault_${BOF3_OS_SUFFIX}.cpp
+)
+target_include_directories(bof3_dev PUBLIC src/dev/include)
+target_link_libraries(bof3_dev PUBLIC bof3_core)
+
+foreach(layer bof3_os bof3_core bof3_dev)
+    target_compile_options(
+        ${layer}
+        PUBLIC -fno-exceptions -fno-rtti
+        PRIVATE ${BOF3_WARNINGS}
+    )
+endforeach()
 
 if(NOT WIN32) # the tests fork to watch the trap end a process
     enable_testing()
     add_executable(bof3_core_tests tests/core_tests.cpp)
-    target_link_libraries(bof3_core_tests PRIVATE bof3_core)
-    target_compile_options(bof3_core_tests PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(bof3_core_tests PRIVATE bof3_core bof3_dev bof3_os)
+    target_compile_options(bof3_core_tests PRIVATE ${BOF3_WARNINGS})
     target_link_options(bof3_core_tests PRIVATE -no-pie)
     add_test(NAME core COMMAND bof3_core_tests)
 endif()

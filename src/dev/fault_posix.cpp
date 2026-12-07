@@ -1,15 +1,12 @@
-// Linux (and other POSIX x86 hosts): mmap and SIGSEGV/SIGTRAP with ucontext.
-#include "platform/os.h"
-
-#include <cerrno>
+// POSIX x86: SIGSEGV and SIGTRAP with the ucontext registers.
 #include <csignal>
-#include <cstdio>
-#include <cstring>
+#include <cstdint>
 
-#include <sys/mman.h>
 #include <ucontext.h>
 
-namespace bof3::os {
+#include "dev/fault.h"
+
+namespace bof3::dev {
 
 namespace {
 
@@ -42,16 +39,6 @@ void OnSignal(int sig, siginfo_t* info, void* context) {
 
 }  // namespace
 
-bool MapFixed(std::uint32_t address, std::uint32_t size, const char* what) {
-    void* want = reinterpret_cast<void*>(static_cast<std::uintptr_t>(address));
-    void* got = mmap(want, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (got == want) return true;
-    std::fprintf(stderr, "bof3: cannot map %s at 0x%08X: %s\n", what, address,
-                 got == MAP_FAILED ? std::strerror(errno) : "the range is taken");
-    if (got != MAP_FAILED) munmap(got, size);
-    return false;
-}
-
 bool InstallFaultHandler(FaultHandler handler) {
     static char alt_stack[64 * 1024];
     stack_t ss{};
@@ -66,12 +53,4 @@ bool InstallFaultHandler(FaultHandler handler) {
     return sigaction(SIGSEGV, &sa, &g_previous_segv) == 0 && sigaction(SIGTRAP, &sa, &g_previous_trap) == 0;
 }
 
-bool SetExecutable(std::uint32_t address, std::uint32_t size, bool executable) {
-    constexpr std::uint32_t kPage = 0x1000u;
-    const std::uint32_t first = address & ~(kPage - 1);
-    const std::uint32_t end = (address + size + kPage - 1) & ~(kPage - 1);
-    const int prot = PROT_READ | PROT_WRITE | (executable ? PROT_EXEC : 0);
-    return mprotect(reinterpret_cast<void*>(static_cast<std::uintptr_t>(first)), end - first, prot) == 0;
-}
-
-}  // namespace bof3::os
+}  // namespace bof3::dev

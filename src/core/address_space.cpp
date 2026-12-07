@@ -1,16 +1,8 @@
-#include "platform/address_space.h"
+#include "core/address_space.h"
 
 #include <cstring>
 
-#include "platform/os.h"
-
 namespace bof3 {
-
-bool MapAddressSpace() {
-    constexpr std::uint32_t kPage = 0x1000u;  // the 1 KB scratchpad's page is mapped whole
-    return os::MapFixed(kRamBase, kRamSize, "main RAM") &&
-           os::MapFixed(kScratchpadBase & ~(kPage - 1), kPage, "the scratchpad");
-}
 
 void SeedKernelRam() {
     constexpr std::uint32_t kTcbTablePointer = 0x80000110u;

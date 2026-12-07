@@ -1,19 +1,11 @@
-// The only OS-specific code in the port: memory at fixed addresses and the fault hook that
-// redirects calls through PS1 addresses.
-// One implementation per OS (os_posix.cpp, os_windows.cpp); everything else uses SDL3 and
-// standard C++.
+// The fault and trap hook behind the development diagnostics (call_redirect.h): one file per
+// OS (fault_posix.cpp, fault_windows.cpp). Release builds of the port need none of it once
+// every call reaches an installed image (see docs/architecture.md).
 #pragma once
 
 #include <cstdint>
 
-namespace bof3::os {
-
-// Maps `size` bytes read/write, not executable, at exactly `address`. False when the range
-// is taken; the reason is logged.
-bool MapFixed(std::uint32_t address, std::uint32_t size, const char* what);
-
-// Lets the CPU run (or stops it running) the mapped pages that hold [address, address + size).
-bool SetExecutable(std::uint32_t address, std::uint32_t size, bool executable);
+namespace bof3::dev {
 
 // The x86 registers a fault handler may read and change, in ModRM order
 // (eax, ecx, edx, ebx, esp, ebp, esi, edi), and the faulting instruction.
@@ -33,4 +25,4 @@ using FaultHandler = bool (*)(FaultKind kind, FaultRegisters& regs, std::uint32_
 // Installs `handler` for access violations and traps. Faults it declines crash as usual.
 bool InstallFaultHandler(FaultHandler handler);
 
-}  // namespace bof3::os
+}  // namespace bof3::dev

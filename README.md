@@ -56,36 +56,35 @@ The port reproduces the PS1 memory map, so it runs as a 32-bit x86 process with 
 
 - **Linux i686**: works today (an x86_64 machine with multilib).
 - **Windows x86**: a 32-bit process, linked large-address-aware so 0x80000000 is user space.
-  `src/platform/os_windows.cpp` maps it with `VirtualAlloc`, makes installed code executable with
-  `VirtualProtect` and reports traps through a vectored exception handler; the call path itself
-  needs no exception handling (see the architecture). CI builds the port core with MinGW-w64; the
-  game build on Windows is not tried yet.
+  `src/os/memory_windows.cpp` maps it with `VirtualAlloc` and makes installed code executable with
+  `VirtualProtect`; the development diagnostics hook traps through a vectored exception handler. CI
+  builds the port core with MinGW-w64; the game build on Windows is not tried yet.
 - **macOS**: no 32-bit processes since 10.15, so this form cannot run there. Another route (wasm, or
   ILP32 work in the decomp) is in the architecture's "Later".
 
 ## Architecture
 
 The game is the decomp's C, compiled as is. It calls PsyQ by name; each name resolves to PsyZ or to
-a bridge in `src/shim`, nothing in between. Around it, a thin core with one file pair per job:
+the port's `sdk` layer, nothing in between. Around it, layers with one-way dependencies, each a
+CMake target that sees only the headers of what it links (`docs/architecture.md` has the diagram):
 
-- `address_space`: PS1 RAM at 0x80000000 and the scratchpad at 0x1F800000, the only memory the game
-  addresses directly.
-- `overlay_registry` + `call_hooks`: which native module backs which program image in RAM. When an
-  image's retail code is in RAM (every function checked by hash), each function entry gets a jump to
-  its native body and the rest a trap, so calls through retail function pointers land in native
-  code. Original code never runs.
-- `call_redirect`: what is left for faults: a call into a window loaded since the last refresh,
-  reads through low pointers, and one clear line for anything unserved.
-- `disc_source`: one interface, two back ends (the CUE/BIN image, the extracted folder).
-- `psx_exe`: the PS-X EXE loader. `config`: the settings file and the disc search.
-- `os`: the only OS-specific code (fixed mapping, page protection, the fault hook, fibers).
-- `main`: start-up, then the game's own `SYS_Main`.
-- `src/shim`: `cd` (sector interrupts, the disc source as PsyZ's sector reader), `gpu` (the PsyQ 3.7
-  packet and ordering-table layouts), `kernel` (threads as fibers), `missing` (SDK calls PsyZ lacks,
-  and the counted stubs).
+- `src/os`: PS1 memory at fixed addresses and page protection, one small file per OS. Nothing else
+  is OS-specific.
+- `src/core`: the address space model, the PS-X EXE loader, program images and their entry thunks
+  (`overlay_registry`, `call_hooks`), the disc sources (CUE/BIN image, extracted folder) and the
+  options. No SDL, PsyZ or OS headers; unit-tested.
+- `src/sdk`: the SDK entry points PsyZ does not serve as the game needs them: `cd`, `gpu` (PsyQ 3.7
+  packet and ordering-table layouts), `kernel` (threads as minicoro coroutines), `missing` (counted
+  stubs), the PsyQ 3.7 header kit and the PsyZ rename list.
+- `src/game`: the header forced into every game unit and the generated image tables' interface.
+  Per-unit shims live in `cmake/unit_fixes.toml`.
+- `src/dev`: diagnostics behind the fault and trap hook: an unserved call named with its caller, a
+  call into a window loaded since the last refresh, reads through low pointers.
+- `src/app`: start-up (settings folder, disc search, the address space), then the game's own
+  `SYS_Main`.
 
-Generated tables (program images and functions, the disc layout) are written under `build/*/gen`
-from the decomp at build time, never committed.
+Generated tables (program images and functions, the disc layout, per-unit shim headers) are written
+under `build/*/gen` from the decomp at build time, never committed.
 
 ## What the port reads from the decomp
 

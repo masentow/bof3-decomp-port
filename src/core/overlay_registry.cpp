@@ -1,11 +1,10 @@
-#include "platform/overlay_registry.h"
+#include "core/overlay_registry.h"
 
 #include <algorithm>
 #include <ranges>
 
-#include "platform/address_space.h"
-#include "platform/call_hooks.h"
-#include "platform/os.h"
+#include "core/address_space.h"
+#include "core/call_hooks.h"
 
 namespace bof3 {
 
@@ -27,7 +26,8 @@ bool RetailBytesInRam(const ImageFunction& f) {
 
 }  // namespace
 
-OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images) : images_(images) {
+OverlayRegistry::OverlayRegistry(std::span<const ProgramImage> images, SetExecutableFn set_executable)
+    : images_(images), set_executable_(set_executable) {
     for (const ProgramImage& image : images_)
         for (const ImageFunction& f : image.functions) by_address_.emplace_back(&f, &image);
     std::ranges::sort(by_address_, {}, [](const auto& entry) { return entry.first->address; });
@@ -109,7 +109,7 @@ void OverlayRegistry::CountExecutablePages(const ProgramImage& image, int delta)
         int& users = executable_pages_[page];
         const bool was_executable = users > 0;
         users += delta;
-        if (was_executable != (users > 0)) os::SetExecutable(page, kPageSize, users > 0);
+        if (was_executable != (users > 0)) set_executable_(page, kPageSize, users > 0);
     }
 }
 

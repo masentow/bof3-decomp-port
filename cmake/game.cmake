@@ -11,7 +11,7 @@ add_subdirectory(
 # The shim defines the PsyQ 3.7 entry points whose records differ from PsyZ's (GPU
 # packets, ordering tables, DRAWENV). A renamed copy of libpsyz.a keeps PsyZ's own
 # versions reachable as psyz_<name> and out of the way of the shim's.
-set(BOF3_PSYZ_RENAMES "${CMAKE_CURRENT_SOURCE_DIR}/src/shim/psyz_renames.txt")
+set(BOF3_PSYZ_RENAMES "${CMAKE_CURRENT_SOURCE_DIR}/src/sdk/psyz_renames.txt")
 set(BOF3_PSYZ_LIB "${CMAKE_BINARY_DIR}/libpsyz_port.a")
 add_custom_command(
     OUTPUT "${BOF3_PSYZ_LIB}"
@@ -29,7 +29,7 @@ option(
     "Build every overlay image (off: the executable and GAME.EMI #0 only)"
     ON
 )
-set(BOF3_SHIM_PSYQ37 "${CMAKE_CURRENT_SOURCE_DIR}/src/shim/psyq37")
+set(BOF3_SHIM_PSYQ37 "${CMAKE_CURRENT_SOURCE_DIR}/src/sdk/psyq37")
 # LANGUAGE_C: the MIPS compiler predefined it and PsyQ's kernel.h hides its records without it.
 # -w: the 1997 sources trip hundreds of modern warnings; the survey (tools/survey) counts them.
 # PS1 C semantics: char is unsigned, overflow wraps, any pointer may alias, address 0 is RAM.
@@ -45,7 +45,7 @@ set(BOF3_GAME_OPTIONS
     -fno-pic
     -fkeep-static-functions
 )
-set(BOF3_GAME_PRELUDE "${BOF3_SHIM_PSYQ37}/bof3_port.h")
+set(BOF3_GAME_PRELUDE "${CMAKE_CURRENT_SOURCE_DIR}/src/game/bof3_port.h")
 set(BOF3_GAME_INCLUDES
     "${BOF3_DECOMP_DIR}/src"
     "${BOF3_DECOMP_DIR}/include"
@@ -175,32 +175,41 @@ add_custom_command(
     COMMENT "Generating the disc layout"
 )
 
-# --- The port: platform and shim, C++20 around the game ----------------------------------
+# --- sdk: the SDK entry points PsyZ does not serve as the game needs them -----------------
+add_library(
+    bof3_sdk
+    OBJECT
+    src/sdk/cd.cpp
+    src/sdk/gpu.cpp
+    src/sdk/kernel.cpp
+    src/sdk/missing.cpp
+)
+add_dependencies(bof3_sdk psyz_port)
+target_include_directories(
+    bof3_sdk
+    PUBLIC src/sdk/include
+    PRIVATE third_party/psyz/psyz/include
+)
+target_include_directories(bof3_sdk SYSTEM PRIVATE third_party/minicoro)
+target_compile_definitions(bof3_sdk PRIVATE __psyz)
+target_compile_options(bof3_sdk PRIVATE ${BOF3_WARNINGS})
+target_link_libraries(bof3_sdk PUBLIC bof3_core)
+
+# --- app: the entry, the generated image glue and the game, linked as one binary ---------
 add_executable(
     bof3
-    src/platform/main.cpp
-    src/platform/config.cpp
-    src/shim/cd.cpp
-    src/shim/gpu.cpp
-    src/shim/kernel.cpp
-    src/shim/missing.cpp
+    src/app/main.cpp
     "${BOF3_GEN}/program_images.cpp"
     "${BOF3_GEN}/disc_layout.cpp"
+    $<TARGET_OBJECTS:bof3_sdk>
     $<TARGET_OBJECTS:bof3_game>
 )
 add_dependencies(bof3 psyz_port)
 target_include_directories(
     bof3
-    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz/psyz/include"
+    PRIVATE src/game/include third_party/psyz/psyz/include
 )
-target_include_directories(
-    bof3
-    SYSTEM
-    PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/include"
-        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/minicoro"
-)
-target_compile_options(bof3 PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
+target_compile_options(bof3 PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${BOF3_WARNINGS}>)
 target_compile_definitions(bof3 PRIVATE __psyz)
 if(WIN32)
     # PS1 RAM sits at 0x80000000, above 2 GB: the process must be large-address-aware.
@@ -226,7 +235,15 @@ if(overlay_archives)
 endif()
 target_link_libraries(
     bof3
-    PRIVATE bof3_core "${BOF3_PSYZ_LIB}" SDL3::SDL3 ${CMAKE_DL_LIBS} m
+    PRIVATE
+        bof3_sdk
+        bof3_core
+        bof3_dev
+        bof3_os
+        "${BOF3_PSYZ_LIB}"
+        SDL3::SDL3
+        ${CMAKE_DL_LIBS}
+        m
 )
 set_property(
     TARGET bof3

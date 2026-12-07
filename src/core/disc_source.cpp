@@ -1,4 +1,4 @@
-#include "platform/disc_source.h"
+#include "core/disc_source.h"
 
 #include <algorithm>
 #include <cctype>

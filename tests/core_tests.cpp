@@ -11,12 +11,13 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "platform/address_space.h"
-#include "platform/call_hooks.h"
-#include "platform/call_redirect.h"
-#include "platform/disc_source.h"
-#include "platform/overlay_registry.h"
-#include "platform/psx_exe.h"
+#include "core/address_space.h"
+#include "core/call_hooks.h"
+#include "core/disc_source.h"
+#include "core/overlay_registry.h"
+#include "core/psx_exe.h"
+#include "dev/call_redirect.h"
+#include "os/memory.h"
 
 namespace {
 
@@ -89,7 +90,7 @@ void TestProgramImages() {
         {kWindow + kFunctionSize, kFunctionSize, HashOf(code_b, 1), "SecondB", NoBody(kWindow + kFunctionSize)},
     };
     const ProgramImage images[] = {{"a", functions_a}, {"b", functions_b}};
-    OverlayRegistry registry(images);
+    OverlayRegistry registry(images, os::SetExecutable);
     CHECK(InstallCallRedirect(registry, nullptr));
 
     // Nothing loaded: nothing installed.
@@ -192,7 +193,7 @@ void TestExtractedTree() {
 }  // namespace
 
 int main() {
-    if (!MapAddressSpace()) return 1;
+    if (!os::MapFixed(kRamBase, kRamSize, "main RAM")) return 1;
     TestPsxExe();
     TestProgramImages();
     TestExtractedTree();

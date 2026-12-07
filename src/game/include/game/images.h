@@ -6,8 +6,8 @@
 
 #include <span>
 
-#include "platform/disc_source.h"
-#include "platform/overlay_registry.h"
+#include "core/disc_source.h"
+#include "core/overlay_registry.h"
 
 namespace bof3::generated {
 

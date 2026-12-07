@@ -1,22 +1,29 @@
-// The port's entry: find and check the user's disc, map the PS1 address space, load the
-// executable, then run the game's own startup (stup2's BSS clear, SYS_Main) natively.
+// The app: the port's entry. It finds and checks the user's disc, maps the PS1 address
+// space, loads the executable, then runs the game's own startup (stup2's BSS clear, SYS_Main)
+// natively.
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
 #include <psyz/system.h>
 #include <psyz/video.h>
 
-#include "platform/address_space.h"
-#include "platform/call_redirect.h"
-#include "platform/config.h"
-#include "platform/generated.h"
-#include "platform/overlay_registry.h"
-#include "platform/psx_exe.h"
-#include "shim/cd.h"
-#include "shim/stubs.h"
+#include "core/address_space.h"
+#include "core/options.h"
+#include "core/overlay_registry.h"
+#include "core/psx_exe.h"
+#include "dev/call_redirect.h"
+#include "game/images.h"
+#include "os/memory.h"
+#include "sdk/cd.h"
+#include "sdk/stubs.h"
 
 extern "C" {
 void stup2(void);     // the decomp's model of the PsyQ startup: clears the executable's BSS
@@ -27,30 +34,32 @@ namespace {
 
 constexpr std::string_view kExePath = "SLUS_004.22";
 
-struct Options {
-    bool load_only = false;     // stop after loading the executable (a smoke test)
-    bool list_missing = false;  // print every game function with no native body
-    long dump_after = 0;        // write VRAM to dump_path after this many frames, then exit
-    std::string dump_path;
-};
+constexpr std::string_view kPortableMarker = "portable.txt";
+constexpr std::string_view kSettingsFile = "bof3.toml";
 
-Options ParseOptions(int argc, char** argv) {
-    Options options;
-    for (int i = 1; i < argc; ++i) {
-        const std::string_view arg = argv[i];
-        if (arg == "--load-only") {
-            options.load_only = true;
-        } else if (arg == "--list-missing") {
-            options.list_missing = true;
-        } else if (arg == "--dump-vram" && i + 2 < argc) {
-            options.dump_after = std::strtol(argv[++i], nullptr, 10);
-            options.dump_path = argv[++i];
-        }
-    }
-    return options;
+std::filesystem::path ExecutableDir() {
+    const char* base = SDL_GetBasePath();  // owned by SDL
+    return base ? std::filesystem::path(base) : std::filesystem::path{};
 }
 
-int FirstRun(const bof3::Config& config) {
+// Settings and saves live in the user's folder, or beside the executable with a
+// `portable.txt` marker there.
+std::filesystem::path SettingsDir() {
+    std::error_code ec;
+    const std::filesystem::path exe_dir = ExecutableDir();
+    if (!exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec)) return exe_dir;
+    std::unique_ptr<char, decltype(&SDL_free)> pref(SDL_GetPrefPath("", "bof3-port"), SDL_free);
+    return pref ? std::filesystem::path(pref.get()) : std::filesystem::path{};
+}
+
+// Maps RAM and the scratchpad. False when an address range is taken; the reason is logged.
+bool MapAddressSpace() {
+    constexpr std::uint32_t kPage = 0x1000u;  // the 1 KB scratchpad's page is mapped whole
+    return bof3::os::MapFixed(bof3::kRamBase, bof3::kRamSize, "main RAM") &&
+           bof3::os::MapFixed(bof3::kScratchpadBase & ~(kPage - 1), kPage, "the scratchpad");
+}
+
+int FirstRun(const std::filesystem::path& settings_dir) {
     std::fprintf(stderr,
                  "bof3: the game disc was not found.\n"
                  "  This port runs your own copy of Breath of Fire III (USA, %s), either:\n"
@@ -58,14 +67,14 @@ int FirstRun(const bof3::Config& config) {
                  "    - extracted files:  a folder with SYSTEM.CNF, SLUS_004.22 and BIN/,\n"
                  "                        given with --disc FOLDER or placed beside bof3\n"
                  "  To remember it, write  disc = \"/path/to/it\"  in %s\n",
-                 bof3::generated::kDiscIdentity.serial, (config.settings_dir / "bof3.toml").string().c_str());
+                 bof3::generated::kDiscIdentity.serial, (settings_dir / kSettingsFile).string().c_str());
     return 2;
 }
 
 // The port's state beside the game's own memory.
 struct App {
-    Options options;
-    bof3::OverlayRegistry overlays{bof3::generated::kProgramImages};
+    bof3::Options options;
+    bof3::OverlayRegistry overlays{bof3::generated::kProgramImages, bof3::os::SetExecutable};
 };
 App* g_app;
 
@@ -116,11 +125,16 @@ void ReportMissingBodies(const bof3::OverlayRegistry& overlays, bool list) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    static App app{ParseOptions(argc, argv)};
+    static App app{bof3::ParseOptions(argc, argv)};
     g_app = &app;
-    const bof3::Config config = bof3::LoadConfig(argc, argv);
-    const auto disc = bof3::LocateDisc(bof3::DiscCandidates(config), bof3::generated::kDiscLayout);
-    if (!disc) return FirstRun(config);
+    const std::filesystem::path settings_dir = SettingsDir();
+    const bof3::Settings settings =
+        bof3::ReadSettings(settings_dir.empty() ? settings_dir : settings_dir / kSettingsFile);
+    std::error_code ec;
+    const auto disc = bof3::LocateDisc(
+        bof3::DiscCandidates(app.options, settings, ExecutableDir(), std::filesystem::current_path(ec)),
+        bof3::generated::kDiscLayout);
+    if (!disc) return FirstRun(settings_dir);
     if (const auto wrong = bof3::CheckIdentity(*disc, bof3::generated::kDiscIdentity)) {
         std::fprintf(stderr, "bof3: %s is not the expected disc: %s\n", disc->Describe().c_str(), wrong->c_str());
         return 2;
@@ -129,7 +143,7 @@ int main(int argc, char** argv) {
 
     const auto exe_file = disc->ReadFile(kExePath);
     bof3::PsxExe exe{};
-    if (!exe_file || !bof3::MapAddressSpace() || !bof3::LoadPsxExe(*exe_file, exe)) return 1;
+    if (!exe_file || !MapAddressSpace() || !bof3::LoadPsxExe(*exe_file, exe)) return 1;
     std::printf("bof3: %s loaded at 0x%08X (%u bytes), entry 0x%08X\n", kExePath.data(), exe.t_addr, exe.t_size,
                 exe.pc0);
 

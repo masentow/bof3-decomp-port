@@ -1,9 +1,9 @@
-#include "platform/call_hooks.h"
+#include "core/call_hooks.h"
 
 #include <array>
 #include <cstring>
 
-#include "platform/address_space.h"
+#include "core/address_space.h"
 
 namespace bof3 {
 
