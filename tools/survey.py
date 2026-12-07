@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Reports on the decomp from the port's side: `tools/survey.py fixes` writes DECOMP-FIXES.md.
+"""Reports on the decomp from the port's side: `fixes` writes DECOMP-FIXES.md, `vram` lists the
+game's VRAM reads and copies.
 
 The list holds what only the decomp can change: units the port cannot build even with a
 port-side shim (the build's gen/unfixed.tsv, from tools/shim_units.py), the port-side shims by
 kind (each deletable once the decomp has one clean form) and the seams the port asks for.
 
     tools/survey.py fixes --build build/i686 --out build/survey/DECOMP-FIXES.md
+    tools/survey.py vram --decomp ../bof3/decomp
 """
 
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -100,14 +103,60 @@ def fixes(build: Path, out: Path) -> None:
     print(f"survey: {len(unfixed)} units the port cannot build, {len(entries)} shimmed -> {out}")
 
 
+# libgpu calls that read VRAM, copy within it, or change what is displayed from where.
+VRAM_CALLS = (
+    "MoveImage",
+    "StoreImage",
+    "LoadImage",
+    "ClearImage",
+    "SetDrawMove",
+    "PutDispEnv",
+    "SetDefDispEnv",
+)
+CALL = re.compile(r"\b(" + "|".join(VRAM_CALLS) + r")\s*\(")
+DEFINITION = re.compile(r"^[A-Za-z_][\w\s\*]*?\b(\w+)\s*\([^;]*$")
+
+
+def enclosing_function(lines: list[str], index: int) -> str:
+    """The function whose definition most recently starts at column 0 above line `index`."""
+    for line in reversed(lines[:index]):
+        match = DEFINITION.match(line)
+        if match and not line.startswith(("typedef", "extern", "#")):
+            return match.group(1)
+    return "?"
+
+
+def vram(decomp: Path) -> None:
+    sites: dict[str, list[str]] = {}
+    for path in sorted((decomp / "src").rglob("*.c")):
+        if "/sdk/" in str(path):
+            continue
+        lines = path.read_text(errors="replace").splitlines()
+        for index, line in enumerate(lines):
+            for call in CALL.findall(line):
+                where = f"{path.relative_to(decomp)}:{index + 1} {enclosing_function(lines, index)}"
+                sites.setdefault(call, []).append(where)
+
+    for call in VRAM_CALLS:
+        found = sites.get(call, [])
+        print(f"{call}: {len(found)}")
+        for where in found:
+            print(f"  {where}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="topic", required=True)
     f = sub.add_parser("fixes", help="write DECOMP-FIXES.md")
     f.add_argument("--build", type=Path, required=True)
     f.add_argument("--out", type=Path, required=True)
+    v = sub.add_parser("vram", help="list the game's VRAM reads and copies")
+    v.add_argument("--decomp", type=Path, required=True)
     args = ap.parse_args()
-    fixes(args.build, args.out)
+    if args.topic == "vram":
+        vram(args.decomp)
+    else:
+        fixes(args.build, args.out)
 
 
 if __name__ == "__main__":
