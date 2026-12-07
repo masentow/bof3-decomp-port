@@ -71,8 +71,9 @@ CMake target that sees only the headers of what it links (`docs/architecture.md`
 - `src/os`: PS1 memory at fixed addresses and page protection, one small file per OS. Nothing else
   is OS-specific.
 - `src/core`: the address space model, the PS-X EXE loader, program images and their entry thunks
-  (`overlay_registry`, `call_hooks`), the disc sources (CUE/BIN image, extracted folder) and the
-  options. No SDL, PsyZ or OS headers; unit-tested.
+  (`overlay_registry`, `call_hooks`) and the options. No SDL, PsyZ or OS headers; unit-tested.
+- `src/disc`: the disc sources (CUE/BIN image, extracted folder in any case) and the identity check.
+  Unit-tested.
 - `src/sdk`: the SDK entry points PsyZ does not serve as the game needs them: `cd`, `gpu` (PsyQ 3.7
   packet and ordering-table layouts), `kernel` (threads as minicoro coroutines), `missing` (counted
   stubs), the PsyQ 3.7 header kit and the PsyZ rename list.

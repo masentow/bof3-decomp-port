@@ -1,73 +1,176 @@
 # Status
 
-Checked 2026-12-07 against decomp `19ac47e` (the workspace pin) and PsyZ `00fb42e`. `make slice`
-reproduces it.
+Checked 2026-12-07 against decomp `8262f1a` and PsyZ `00fb42e`. `make check` with `BOF3_DISC` set
+reproduces the measured lines.
+
+## Definition of done
+
+"A fully working port end to end: all features, native, faithful, with improved rendering." Each
+line has the test that decides it; a line passes only when its test runs in `make check` or CI.
+
+State: **pass**, **partial** (the test exists and passes on part of the scope), **fail** (the test
+exists and fails), **not started** (no test yet).
+
+### 1. End to end
+
+Acceptance: scripted input routes under lockstep at 1x, one per area of the game.
+
+| line                                                | test                                                   | state       |
+| --------------------------------------------------- | ------------------------------------------------------ | ----------- |
+| boot to title                                       | `make slice`: title VRAM against psx-machine, CUE+tree | partial     |
+| new game to the first field map                     | lockstep route `new-game`                              | not started |
+| field, towns, world map                             | lockstep routes per chapter                            | not started |
+| random and boss battles                             | lockstep route `battle`                                | not started |
+| menus, shop, camp                                   | lockstep route `menus`                                 | not started |
+| fishing and other minigames                         | lockstep route per minigame                            | not started |
+| fairy village, masters and skills, dragon forms     | lockstep routes                                        | not started |
+| cutscenes, movies (MDEC)                            | lockstep route with a movie                            | not started |
+| XA and SEQ music, sound effects                     | SPU write stream against psx-machine                   | not started |
+| save and load on memory cards                       | route saves, reloads, card bytes compared              | not started |
+| every EMI loads with no disc swap                   | load each EMI entry, image installed                   | not started |
+| game over, credits                                  | lockstep routes                                        | not started |
+| editor and observe routes as extra coverage         | the decomp's routes replayed under lockstep            | not started |
+| coverage: images exercised under lockstep (of 428)  | `tools/lockstep --coverage`                            | not started |
+| coverage: functions executed natively at least once | `--coverage` counter per function                      | not started |
+
+### 2. Native
+
+| line                                        | test                                               | state                   |
+| ------------------------------------------- | -------------------------------------------------- | ----------------------- |
+| every game function has a native body       | `bof3 --list-missing` prints nothing               | fail: 342 (see numbers) |
+| the bridge list is empty in a release build | release build refuses `--bridge`; bridge log empty | not started             |
+| zero faults on the hot path                 | fault counter at exit is 0 on every route          | partial: 1 low read     |
+| no original EMI code executed               | thunk-only pages; trap and fallback counters are 0 | pass to the title       |
+
+### 3. Faithful
+
+| line                                                    | test                                               | state       |
+| ------------------------------------------------------- | -------------------------------------------------- | ----------- |
+| frame pacing per video mode, the VSync counts waited on | `--bench` frame log against psx-machine's VSyncs   | not started |
+| CD and XA timing the game depends on                    | sector delivery per VSync against the drive's rate | partial     |
+| SPU reverb, ADSR, pitch as PsyZ gives them; gaps listed | SPU write stream, then a short waveform check      | not started |
+| digital and analog pad, vibration if the game uses it   | input route under lockstep                         | not started |
+| saves byte-compatible with .mcr/.mcd card images        | import, save, export, compare blocks               | not started |
+
+### 4. Improved rendering
+
+| line                                                           | test                                              | state       |
+| -------------------------------------------------------------- | ------------------------------------------------- | ----------- |
+| presentation: integer and aspect scaling, hi-DPI, vsync, sharp | options test plus a screenshot at each scale      | not started |
+| VRAM reads and copies correct at 1x (transitions, captures)    | capture test per call site against reference VRAM | not started |
+| the same effects correct at 2x and 4x, or fall back to 1x      | the capture tests at 2x and 4x, downsampled       | not started |
+| internal resolution and enhancements, off by default           | screenshots at each setting; lockstep stays at 1x | not started |
+
+### 5. Quality of life
+
+Optional and off by default, except the presentation basics. See "PC quality of life" below.
+
+## The three numbers
+
+| number                                                              | before |                  now |
+| ------------------------------------------------------------------- | -----: | -------------------: |
+| game functions with no native body (12,309 total; 112 logo SDK out) |  2,890 |                  342 |
+| frames in lockstep on the route (boot, title, new game, field map)  |      0 |                    0 |
+| port-side shims                                                     |      — | 256 (by kind, below) |
+
+The 342 are in the 4 units that do not build yet: `area030/04` (237), `menu/start/08` (72),
+`scena03/00` (31) and 2 in the executable. `bof3 --list-missing` lists them (454 with the logo's SDK
+copies).
+
+## Port-side shims by kind
+
+The game's C is compiled as is; a shim changes how a unit is compiled or what an SDK name resolves
+to, never the unit's text.
+
+| kind                                                     | count | where                      |
+| -------------------------------------------------------- | ----: | -------------------------- |
+| unit shim: `declare` (a prototype before its first use)  |   176 | `cmake/unit_fixes.toml`    |
+| unit shim: `hide` (a header's clashing declaration)      |     8 | `cmake/unit_fixes.toml`    |
+| unit shim: `includes` (a header forced in)               |     9 | `cmake/unit_fixes.toml`    |
+| unit shim: `lvalue` (a cast macro used as an lvalue)     |     7 | `cmake/unit_fixes.toml`    |
+| hand-written unit shim header                            |     1 | `cmake/unit_fixes/`        |
+| SDK entry on PsyQ 3.7 layouts (GPU packets, OT, DRAWENV) |    36 | `src/sdk/gpu*.cpp`         |
+| SDK entry: CD (`CdSearchFile` over the disc layer)       |     1 | `src/sdk/cd.cpp`           |
+| SDK entry: kernel threads and critical sections          |     7 | `src/sdk/kernel.cpp`       |
+| SDK entry implemented from its documented behaviour      |     5 | `src/sdk/missing.cpp`      |
+| SDK stub (counted at exit)                               |     4 | `src/sdk/missing.cpp`      |
+| PsyZ names renamed so the retail-layout entries win      |     — | `src/sdk/psyz_renames.txt` |
+
+The 200 unit-shim entries cover 128 units. The build applies an entry only when its unit fails
+without it and warns when one is unused, so the count falls as the decomp lands fixes.
+
+## Owner criteria
+
+### Simple
+
+| measure                             | target            | now                                                           |
+| ----------------------------------- | ----------------- | ------------------------------------------------------------- |
+| lines per layer                     | about 600 or less | os 94, core 547, disc 571, dev 437, sdk 820, game 31, app 233 |
+| mechanisms with two implementations | 0                 | 0 (threads: minicoro only)                                    |
+| files over 300 lines                | 0 in `src/`       | 0 in `src/`; `tools/gen_image.py` 327                         |
+| clang-tidy findings                 | 0                 | 0 (191 before the quality pass)                               |
+
+`sdk` is over: it is one file per PsyQ library the port serves, and the GPU's 36 retail-layout entry
+points alone are 367 lines.
+
+### Performant
+
+`--bench` reports these; not started.
+
+- frame CPU time (mean, 99th percentile);
+- time from start-up to the title;
+- overlay install time (per Refresh that installs);
+- faults on the hot path (0 once the EMI seam lands);
+- release flags (`-O2`, no debug diagnostics).
+
+### Just works
+
+| item                                                                                                                    | state                             |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| one clear message (SDL message box and log) for a wrong disc, a missing GPU feature, an unserved function, a bad config | log only                          |
+| gamepad hot-plug                                                                                                        | PsyZ default                      |
+| window resize, fullscreen, hi-DPI                                                                                       | not started                       |
+| saves in the per-user folder                                                                                            | not started                       |
+| `bof3 --doctor`                                                                                                         | not started                       |
+| drop-in: one static executable beside an extracted tree or a .cue/.bin                                                  | partial: dynamic SDL3 and OpenSSL |
+| an extracted tree in any case, with or without `;1`                                                                     | pass (`make test`)                |
+| never writes into the disc folder; read-only locations work                                                             | pass (nothing writes there)       |
+
+### Easy to work on
+
+- one command per job: `make setup`, `build`, `run DISC=…`, `check`, `test`, `lint`, `format`,
+  `missing`, `shims`, `survey`;
+- formatting and lint by tool, checked in CI;
+- layers as CMake targets: a layer sees only the headers of what it links.
 
 ## How far the game runs from source
 
 - **Reached: the title screen**, from the disc image and from the extracted folder. Its VRAM matches
-  the workspace interpreter (psx-machine running the retail code) at the PS1's 5-bit colour depth:
-  texture pages and the front buffer 100%, the back buffer 99.1% (the blinking prompt).
-- **Then:** with no input the game leaves the title for its attract scene and stops at the first
-  call into `emi/scenario/scena16/00`, whose only unit does not build yet (a `static` definition
-  after a non-static prototype, which the decomp lane is fixing).
-- **Native code only.** Every call through a retail code address lands in a native body through the
-  entry thunks; no original code runs. Calls that reached an image before the registry installed it:
-  0 on the way to the title.
-- **Game functions with no native body:** 2,890 of 11,543 (`bof3 --list-missing`), nearly all in the
-  142 units that do not build as plain C yet.
-- **Stubs hit on the way to the title:** `Exec` (the logo movie is skipped) and `SsSetRVol`;
-  `SsSepSetDecrescendo` after it. Counted and listed at exit.
+  psx-machine running the retail code at the PS1's 5-bit colour depth.
+- **Then:** with no input the game leaves the title for its attract scene and faults in
+  `Area_FindOverlappingActor` (`area_scene_record.c:65`). The bridge and the per-function
+  differential test are the planned way to find the first wrong function.
+- **Stubs hit on the way to the title:** `Exec` (the logo movie is skipped) and `SsSetRVol`.
 
-## Acceptance
+## Low reads the fault handler still rebases
 
-Faithfulness is measured, not judged by eye. Each check grows with the milestones.
-
-| check        | how                                                                                                                                                                              | state                       |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| picture      | VRAM against psx-machine at the same point, 5-bit exact for uploads, a stated tolerance for drawn frames                                                                         | title: done (`make slice`)  |
-| launch forms | the slice boots from the CUE and from the extracted folder                                                                                                                       | done                        |
-| native only  | zero fallback hits and zero trap hits on the route                                                                                                                               | done to the title           |
-| core         | address space, program images (install, window reuse, the trap, a wrong image), disc sources, PS-X EXE; no game data                                                             | `make check`, CI            |
-| lockstep     | the same input script drives psx-machine and the port; game RAM (globals, heap, scratchpad) compared at frame boundaries, first divergence reported as frame, address and symbol | to build (`tools/lockstep`) |
-| sound        | SPU register writes and key-ons compared as a stream, then a short waveform check                                                                                                | after sound                 |
-| timing       | frame pacing against NTSC 59.94 Hz and the game's frame skipping, jitter reported, the limiter held on high-refresh monitors                                                     | to do                       |
-| saves        | a save from the port loads in an emulator's card image and back, byte-identical blocks                                                                                           | after the memory card       |
-
-Routes for lockstep, in order: boot to title, new game to the first controllable frame, the first
-field map, the first battle, a menu open and close, a save and a load.
-
-## Port code by adapter
-
-Lines including comments, `wc -l`:
-
-| adapter                                             | lines |
-| --------------------------------------------------- | ----: |
-| `address_space`                                     |    50 |
-| `overlay_registry` + `call_hooks`                   |   240 |
-| `call_redirect` (fault fallback, low-pointer reads) |   159 |
-| `disc_source`                                       |   306 |
-| `psx_exe`                                           |    58 |
-| `config`                                            |    92 |
-| `os` (POSIX + Windows)                              |   213 |
-| `main` + `generated.h`                              |   170 |
-| shim: `cd`                                          |   126 |
-| shim: `gpu`                                         |   211 |
-| shim: `kernel`                                      |    80 |
-| shim: `missing` + `stubs`                           |   112 |
+1. `EMI_NextEntry` (`src/engine/emi/loader/emi.c:329`): `*D_80146848 < slot` reads address 0 once at
+   boot, before the TOC pointer is set.
+1. `Area_DrawGridActors` (`src/engine/area/map/area_scene_draw.c:175`): reads 0x32 on the
+   attract-scene crash path; probably a symptom of the crash, not a retail read.
 
 ## Backlog, in order
 
-1. **Units that do not build (decomp side).** The decomp lane is landing DECOMP-FIXES.md; each
-   landing shrinks `cmake/unit_fixes.toml` and the dropped list.
-1. **Lockstep oracle.** `tools/lockstep`: psx-machine and the port on one input script, RAM compared
-   per frame. Then a scripted route past the title (start pressed from frame 900).
-1. **Resident statics.** The 44 `static` functions of the executable and GAME.EMI #0 are not in the
-   image table yet; overlays' are.
-1. **Input, CD streams, sound** (SPU, VAB, SEQ through PsyZ; XA from the extracted folder needs
-   PsyZ's read hook for XA, see below), **memory card** as files.
-1. **Logo.** Build the LOGO executable as a module and run it through `Exec`.
-1. **Start to finish.** Each divergence becomes a shim fix or a decomp-lane item.
+1. The 4 units that do not build, port-side.
+1. Resident statics: the `static` functions of the executable and GAME.EMI #0 in the image table,
+   with a test.
+1. Bridge (`--bridge`, never in a release): an interpreter runs functions with no native body and
+   logs them.
+1. The attract-scene crash, with the bridge and the per-function differential test.
+1. Lockstep: `tools/lockstep`, psx-machine and the port on one input script, RAM compared per frame.
+1. The route: new game to the first field map.
+1. Input and quality of life; presentation; sound.
+1. VRAM transition audit, in parallel once lockstep captures exist.
 
 ## PC quality of life
 
@@ -75,7 +178,7 @@ Port layer only; each keeps the original look and timing by default.
 
 | item                                                                                | state                   |
 | ----------------------------------------------------------------------------------- | ----------------------- |
-| first-run and wrong-disc message, one line                                          | done                    |
+| first-run and wrong-disc message                                                    | log only                |
 | settings file `bof3.toml` in the user's folder, portable mode                       | done (disc path)        |
 | drop-in: a .cue argument or the extracted folder beside `bof3`                      | done                    |
 | stub counter at exit; unserved call named with its caller, exit status 3            | done                    |
@@ -92,8 +195,8 @@ Port layer only; each keeps the original look and timing by default.
   so a host serving sectors itself (the extracted folder) gets no XA audio.
 - `Psyz_CdSetReadCB`'s documentation says a negative return falls back to emulation; `CD_ready`
   treats it as a disk error.
-- GPU and ordering-table records use PsyZ's widened layouts, not PsyQ 3.7's; the shim carries the
-  retail-layout entry points.
+- GPU and ordering-table records use PsyZ's widened layouts, not PsyQ 3.7's; the SDK layer carries
+  the retail-layout entry points.
 
 ## What the decomp must keep stable for the port
 
