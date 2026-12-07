@@ -56,6 +56,9 @@ public:
     // Whether Refresh installed `image` and the game has not overwritten it since.
     [[nodiscard]] bool IsInstalled(const ProgramImage& image) const;
 
+    // The images installed now, in install order.
+    [[nodiscard]] std::span<const ProgramImage* const> Installed() const { return installed_; }
+
     // Every function of every image whose unit did not build.
     [[nodiscard]] std::vector<const ImageFunction*> MissingBodies() const;
 

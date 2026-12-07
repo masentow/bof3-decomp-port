@@ -15,7 +15,7 @@ RUFF = uvx --quiet ruff@0.8.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build run test check slice format lint missing shims hacks survey soak doctor clean
+.PHONY: help setup build run test check slice format lint missing shims hacks survey soak diff doctor clean
 
 help: ## List the verbs.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -80,6 +80,13 @@ survey: build ## Write build/survey/DECOMP-FIXES.md: what only the decomp can ch
 
 soak: build ## Run seeds of random input headless until stopped; failures in build/observe/soak.
 	tools/soak.sh "$(DISC)" $(or $(SEED),1) $(or $(FRAMES),6000)
+
+diff: build ## Differential test: FUNC=Name [N=call] [SEED=s]; native vs retail MIPS from one state.
+	cargo build -q --release --manifest-path tools/reference/Cargo.toml --target-dir build/reference
+	$(BUILD_DIR)/bof3 --disc "$(DISC)" --headless --out build/observe/diff-$(FUNC) \
+		--diff $(FUNC):$(or $(N),1) $(if $(SEED),--seed $(SEED)) --frames $(or $(FRAMES),6000); \
+	build/reference/release/difftest build/observe/diff-$(FUNC)/diff-before.bin \
+		$$(ls build/observe/diff-$(FUNC)/diff-after.bin 2>/dev/null)
 
 doctor: ## Report the host tools, the decomp and the disc.
 	@tools/doctor.sh "$(BOF3_DECOMP_DIR)"

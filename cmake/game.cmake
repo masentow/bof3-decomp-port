@@ -209,6 +209,7 @@ target_link_libraries(bof3_sdk PUBLIC bof3_core bof3_disc)
 # --- app: the entry, the generated image glue and the game, linked as one binary ---------
 add_executable(
     bof3
+    src/app/diff_capture.cpp
     src/app/main.cpp
     src/app/observe.cpp
     "${BOF3_GEN}/program_images.cpp"

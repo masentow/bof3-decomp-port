@@ -4,6 +4,7 @@
 
 #include "core/address_space.h"
 #include "core/overlay_registry.h"
+#include "dev/difftest.h"
 #include "dev/fault.h"
 
 #include "x86_operand.h"
@@ -146,7 +147,7 @@ bool OnTrap(dev::FaultRegisters& regs, std::uint32_t address) {
 
 bool OnFault(dev::FaultKind kind, dev::FaultRegisters& regs, std::uint32_t address) {
     if (kind == dev::FaultKind::kTrap) {
-        return OnTrap(regs, address);
+        return dev::OnDiffTrap(regs, address) || OnTrap(regs, address);
     }
 
     const std::uint32_t pc = *regs.pc;

@@ -30,12 +30,28 @@ bool HasThunk(const void* native, std::uint32_t size) {
 
 }  // namespace
 
+namespace {
+
+// The retail bytes each hook replaced, at their RAM offsets: the MIPS code a reference
+// interpreter runs (dev/difftest).
+std::array<std::uint8_t, kRamSize>& RetailShadow() {
+    static std::array<std::uint8_t, kRamSize> shadow{};
+    return shadow;
+}
+
+}  // namespace
+
 void WriteHook(std::uint32_t address, std::uint32_t size, const void* native) {
     std::uint8_t* code = HostPointer(address);
+    std::memcpy(RetailShadow().data() + (address - kRamBase), code, size);
     std::memset(code, kTrapOpcode, size);
     if (HasThunk(native, size)) {
         std::memcpy(code, MakeThunk(address, native).data(), kThunkSize);
     }
+}
+
+void CopyRetailCode(std::uint32_t address, std::uint32_t size, std::uint8_t* out) {
+    std::memcpy(out, RetailShadow().data() + (address - kRamBase), size);
 }
 
 bool HookIntact(std::uint32_t address, std::uint32_t size, const void* native) {

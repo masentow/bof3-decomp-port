@@ -24,8 +24,9 @@ struct Options {
     std::vector<long> shots;  // `--shot F[,F...]`: a PNG of the display area at those frames
     bool vram_dump = false;  // `--vram-dump`: a PNG of the whole VRAM when the run ends
     std::filesystem::path out_dir;  // `--out DIR`: artifacts; build/observe/run when headless
-    std::filesystem::path
-        report;  // `--report FILE`: the JSON summary; DIR/report.json when headless
+    std::filesystem::path report;  // `--report FILE`: JSON summary; DIR/report.json by default
+    std::string diff_function;  // `--diff NAME[:N]`: capture the Nth call (default 1) of NAME
+    unsigned diff_nth = 1;
 };
 
 // The options in `argv`; unknown arguments are ignored.

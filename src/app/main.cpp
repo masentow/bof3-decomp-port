@@ -12,6 +12,7 @@
 #include "sdk/cd.h"
 #include "sdk/stubs.h"
 
+#include "diff_capture.h"
 #include "observe.h"
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
@@ -235,6 +236,9 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
     }
     if (!bof3::InstallCallRedirect(app.overlays, Shutdown)) {
         std::fprintf(stderr, "bof3: cannot install the call redirect on this platform\n");
+        return false;
+    }
+    if (!bof3::ArmDiffCapture(app.options, bof3::generated::kProgramImages, app.overlays)) {
         return false;
     }
     Psyz_SetVSyncCb(OnVSync);

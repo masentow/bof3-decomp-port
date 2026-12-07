@@ -71,6 +71,13 @@ bool ParseValueFlag(std::string_view arg, const char* value, Options& options,
         options.until_image = std::string_view(value).substr(kUntilImage.size());
     } else if (arg == "--shot") {
         options.shots = ParseFrames(value);
+    } else if (arg == "--diff") {
+        const std::string_view spec = value;
+        const auto colon = spec.find(':');
+        options.diff_function = spec.substr(0, colon);
+        if (colon != std::string_view::npos) {
+            options.diff_nth = static_cast<unsigned>(std::strtoul(value + colon + 1, nullptr, 10));
+        }
     } else if (arg == "--out") {
         options.out_dir = value;
     } else if (arg == "--report") {

@@ -70,11 +70,12 @@ add_library(
 target_include_directories(bof3_disc PUBLIC src/disc/include)
 
 # dev: diagnostics behind the fault and trap hook (an unserved call named, the fallback
-# install, low-pointer reads); later the bridge interpreter and lockstep.
+# install, low-pointer reads) and the differential test's capture.
 add_library(
     bof3_dev
     STATIC
     src/dev/call_redirect.cpp
+    src/dev/difftest.cpp
     src/dev/fault_${BOF3_OS_SUFFIX}.cpp
     src/dev/x86_operand.cpp
 )
