@@ -118,11 +118,9 @@ void Shutdown() {
     std::_Exit(out ? 0 : 1);
 }
 
-// Runs at the end of every VSync the game calls, on the game's thread: the CD sectors due,
-// then the images the game finished loading.
+// Runs at the end of every VSync the game calls, on the game's thread: the CD sectors due.
 void OnVSync() {
     bof3::DeliverCdSectors();
-    g_app->overlays.Refresh();
 
     long& frames_left = g_app->options.dump_after;
     if (frames_left <= 0) {
@@ -205,6 +203,11 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
 }
 
 }  // namespace
+
+// The game finished loading an EMI archive: install the program images it brought.
+extern "C" void Port_EmiArchiveLoaded() {
+    g_app->overlays.Refresh();
+}
 
 int main(int argc, char** argv) {
     static App app{bof3::ParseOptions(argc, argv)};
