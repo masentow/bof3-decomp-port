@@ -1,35 +1,74 @@
+// The PS-X EXE loader: header fields, the text block copied to its PS1 address, the BSS
+// cleared.
 #include "core/psx_exe.h"
 
+#include "core/address_space.h"
+
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
-
-#include "core/address_space.h"
+#include <span>
+#include <string_view>
 
 namespace bof3 {
 
 namespace {
 
+constexpr std::string_view kMagic = "PS-X EXE";
 constexpr std::size_t kHeaderSize = 0x800;
 
-std::uint32_t Le32(const std::uint8_t* p) {
-    return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
+// Header field offsets.
+constexpr std::size_t kPc0 = 0x10;
+constexpr std::size_t kGp0 = 0x14;
+constexpr std::size_t kTextAddress = 0x18;
+constexpr std::size_t kTextSize = 0x1C;
+constexpr std::size_t kBssAddress = 0x28;
+constexpr std::size_t kBssSize = 0x2C;
+
+std::uint32_t ReadLe32(std::span<const std::uint8_t> file, std::size_t offset) {
+    std::uint32_t value = 0;
+    for (std::size_t i = 0; i < sizeof(value); ++i) {
+        value |= static_cast<std::uint32_t>(file[offset + i]) << (8 * i);
+    }
+    return value;
+}
+
+bool HasMagic(std::span<const std::uint8_t> file) {
+    return file.size() >= kHeaderSize &&
+           std::memcmp(file.data(), kMagic.data(), kMagic.size()) == 0;
+}
+
+bool TextFits(std::span<const std::uint8_t> file, const PsxExe& exe) {
+    return file.size() >= kHeaderSize + exe.t_size && InRam(exe.t_addr) &&
+           InRam(exe.t_addr + exe.t_size - 1);
 }
 
 }  // namespace
 
 bool LoadPsxExe(std::span<const std::uint8_t> file, PsxExe& out) {
-    if (file.size() < kHeaderSize || std::memcmp(file.data(), "PS-X EXE", 8) != 0) {
+    if (!HasMagic(file)) {
         std::fprintf(stderr, "bof3: not a PS-X EXE file\n");
         return false;
     }
-    const std::uint8_t* h = file.data();
-    out = {Le32(h + 0x10), Le32(h + 0x14), Le32(h + 0x18), Le32(h + 0x1C), Le32(h + 0x28), Le32(h + 0x2C)};
-    if (file.size() < kHeaderSize + out.t_size || !InRam(out.t_addr) || !InRam(out.t_addr + out.t_size - 1)) {
+
+    out = {
+        .pc0 = ReadLe32(file, kPc0),
+        .gp0 = ReadLe32(file, kGp0),
+        .t_addr = ReadLe32(file, kTextAddress),
+        .t_size = ReadLe32(file, kTextSize),
+        .b_addr = ReadLe32(file, kBssAddress),
+        .b_size = ReadLe32(file, kBssSize),
+    };
+    if (!TextFits(file, out)) {
         std::fprintf(stderr, "bof3: PS-X EXE text block does not fit RAM\n");
         return false;
     }
-    std::memcpy(HostPointer(out.t_addr), h + kHeaderSize, out.t_size);
-    if (out.b_size != 0 && InRam(out.b_addr)) std::memset(HostPointer(out.b_addr), 0, out.b_size);
+
+    std::memcpy(HostPointer(out.t_addr), file.data() + kHeaderSize, out.t_size);
+    if (out.b_size != 0 && InRam(out.b_addr)) {
+        std::memset(HostPointer(out.b_addr), 0, out.b_size);
+    }
     return true;
 }
 

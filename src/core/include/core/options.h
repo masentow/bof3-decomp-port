@@ -10,9 +10,9 @@ namespace bof3 {
 
 struct Options {
     std::filesystem::path disc;  // `--disc PATH` or a positional .cue (a dropped file)
-    bool load_only = false;      // stop after loading the executable (a smoke test)
-    bool list_missing = false;   // print every game function with no native body
-    long dump_after = 0;         // write VRAM to dump_path after this many frames, then exit
+    bool load_only = false;  // stop after loading the executable (a smoke test)
+    bool list_missing = false;  // print every game function with no native body
+    long dump_after = 0;  // write VRAM to dump_path after this many frames, then exit
     std::string dump_path;
 };
 

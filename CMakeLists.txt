@@ -26,7 +26,14 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
 
 # --- Layers (docs/architecture.md). Each target sees only the headers of what it links.
-set(BOF3_WARNINGS -Wall -Wextra -Werror)
+set(BOF3_WARNINGS
+    -Wall
+    -Wextra
+    -Wpedantic
+    -Wshadow
+    -Wconversion
+    -Werror
+)
 set(BOF3_OS_SUFFIX $<IF:$<BOOL:${WIN32}>,windows,posix>)
 
 # os: PS1 memory at fixed addresses and page protection; nothing else is OS-specific.
@@ -40,12 +47,15 @@ add_library(
     STATIC
     src/core/address_space.cpp
     src/core/call_hooks.cpp
+    src/core/disc/cue_image.cpp
+    src/core/disc/disc_path.cpp
+    src/core/disc/extracted_tree.cpp
     src/core/disc_source.cpp
     src/core/options.cpp
     src/core/overlay_registry.cpp
     src/core/psx_exe.cpp
 )
-target_include_directories(bof3_core PUBLIC src/core/include)
+target_include_directories(bof3_core PUBLIC src/core/include PRIVATE src/core)
 target_include_directories(
     bof3_core
     SYSTEM
@@ -60,6 +70,7 @@ add_library(
     STATIC
     src/dev/call_redirect.cpp
     src/dev/fault_${BOF3_OS_SUFFIX}.cpp
+    src/dev/x86_operand.cpp
 )
 target_include_directories(bof3_dev PUBLIC src/dev/include)
 target_link_libraries(bof3_dev PUBLIC bof3_core)

@@ -16,7 +16,9 @@ inline constexpr std::uint32_t kScratchpadSize = 0x00000400u;
 // of 0xC0-byte thread control blocks (SYS_ThreadInit takes blocks 1 to 4).
 void SeedKernelRam();
 
-inline bool InRam(std::uint32_t address) { return address - kRamBase < kRamSize; }
+inline bool InRam(std::uint32_t address) {
+    return address - kRamBase < kRamSize;
+}
 
 // The host location of a PS1 address in mapped memory (KSEG0 RAM or the scratchpad).
 inline std::uint8_t* HostPointer(std::uint32_t address) {

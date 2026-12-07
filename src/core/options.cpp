@@ -2,7 +2,10 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string_view>
+#include <system_error>
+#include <vector>
 
 #define TOML_EXCEPTIONS 0
 #include <toml++/toml.hpp>
@@ -31,10 +34,14 @@ Options ParseOptions(int argc, char** argv) {
 
 Settings ReadSettings(const std::filesystem::path& file) {
     std::error_code ec;
-    if (file.empty() || !std::filesystem::exists(file, ec)) return {};
+    if (file.empty() || !std::filesystem::exists(file, ec)) {
+        return {};
+    }
+
     toml::parse_result parsed = toml::parse_file(file.string());
     if (!parsed) {
-        std::fprintf(stderr, "bof3: %s: %s\n", file.string().c_str(), parsed.error().description().data());
+        const std::string reason(parsed.error().description());
+        std::fprintf(stderr, "bof3: %s: %s\n", file.string().c_str(), reason.c_str());
         return {};
     }
     return Settings{.disc = parsed["disc"].value_or(std::string{})};

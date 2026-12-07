@@ -13,22 +13,25 @@
 #include <cstdint>
 #include <span>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace bof3 {
 
 struct ImageFunction {
     std::uint32_t address;  // PS1 entry address
-    std::uint32_t size;     // bytes of MIPS code in the retail image
-    std::uint32_t hash;     // FNV-1a of those bytes
+    std::uint32_t size;  // bytes of MIPS code in the retail image
+    std::uint32_t hash;  // FNV-1a of those bytes
     const char* name;
     const void* native;  // the native body, or `address` itself when its unit did not build
 
-    bool HasBody() const { return reinterpret_cast<std::uintptr_t>(native) != address; }
+    [[nodiscard]] bool HasBody() const {
+        return reinterpret_cast<std::uintptr_t>(native) != address;
+    }
 };
 
 struct ProgramImage {
-    const char* name;                          // "exe/slus_004_22", "emi/scenario/scena16/00"
+    const char* name;  // "exe/slus_004_22", "emi/scenario/scena16/00"
     std::span<const ImageFunction> functions;  // sorted by address
 };
 
@@ -44,16 +47,19 @@ public:
     std::size_t Refresh();
 
     // The function whose entry is `address`, from an installed image if one holds it.
-    const ImageFunction* FunctionAt(std::uint32_t address) const;
-    // The installed function whose bytes cover `address`, and its image.
-    const ImageFunction* InstalledFunctionCovering(std::uint32_t address, const ProgramImage** image) const;
+    [[nodiscard]] const ImageFunction* FunctionAt(std::uint32_t address) const;
 
-    bool IsInstalled(const ProgramImage& image) const;
-    std::vector<const ImageFunction*> MissingBodies() const;
+    // The installed function whose bytes cover `address`, and its image.
+    const ImageFunction* InstalledFunctionCovering(std::uint32_t address,
+                                                   const ProgramImage** image) const;
+
+    // Whether Refresh installed `image` and the game has not overwritten it since.
+    [[nodiscard]] bool IsInstalled(const ProgramImage& image) const;
+
+    // Every function of every image whose unit did not build.
+    [[nodiscard]] std::vector<const ImageFunction*> MissingBodies() const;
 
 private:
-    bool CodeInRam(const ProgramImage& image) const;
-    bool HooksIntact(const ProgramImage& image) const;
     void Install(const ProgramImage& image);
     void Forget(const ProgramImage& image);
     void CountExecutablePages(const ProgramImage& image, int delta);
