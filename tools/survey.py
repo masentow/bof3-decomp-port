@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reports on the decomp from the port's side: `fixes` writes DECOMP-FIXES.md, `vram` lists the
-game's VRAM reads and copies.
+game's VRAM reads and copies, `bounds` lists accesses past an array's declared size.
 
 The list holds what only the decomp can change: units the port cannot build even with a
 port-side shim (the build's gen/unfixed.tsv, from tools/shim_units.py), the port-side shims by
@@ -8,13 +8,22 @@ kind (each deletable once the decomp has one clean form) and the seams the port 
 
     tools/survey.py fixes --build build/i686 --out build/survey/DECOMP-FIXES.md
     tools/survey.py vram --decomp ../bof3/decomp
+    tools/survey.py bounds --build build/i686
+
+`bounds` is the scan for the attract-scene crash's class: retail code indexes past a size the
+decomp declares, and GCC may optimise on that. The port builds with
+-fno-aggressive-loop-optimizations; each site listed is a declaration the decomp can widen.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
+import shlex
+import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -144,6 +153,37 @@ def vram(decomp: Path) -> None:
             print(f"  {where}")
 
 
+BOUNDS = re.compile(r"^(\S+?):(\d+):\d+: warning: (.*) \[-Warray-bounds")
+
+
+def bounds_warnings(entry: dict) -> list[str]:
+    """One game unit compiled with its own flags plus the warnings that find the class."""
+    argv = shlex.split(entry["command"])
+    out = argv.index("-o")
+    del argv[out : out + 2]
+    argv = [a for a in argv if a not in ("-w", "-c")]
+    argv += ["-S", "-o", "/dev/null", "-Warray-bounds=1"]
+    result = subprocess.run(argv, cwd=entry["directory"], capture_output=True, text=True)
+    return result.stderr.splitlines()
+
+
+def bounds(build: Path, jobs: int) -> None:
+    commands = json.loads((build / "compile_commands.json").read_text())
+    units = [
+        c for c in commands if "/src/" in c["file"] and "/bof3-decomp-port/src/" not in c["file"]
+    ]
+    sites: set[tuple[str, int, str]] = set()
+    with ThreadPoolExecutor(jobs) as pool:
+        for lines in pool.map(bounds_warnings, units):
+            for line in lines:
+                match = BOUNDS.match(line)
+                if match:
+                    sites.add((match.group(1), int(match.group(2)), match.group(3)))
+    for path, line, message in sorted(sites):
+        print(f"{path}:{line}: {message}")
+    print(f"bounds: {len(sites)} sites in {len({s[0] for s in sites})} files")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="topic", required=True)
@@ -152,9 +192,14 @@ def main() -> None:
     f.add_argument("--out", type=Path, required=True)
     v = sub.add_parser("vram", help="list the game's VRAM reads and copies")
     v.add_argument("--decomp", type=Path, required=True)
+    b = sub.add_parser("bounds", help="list accesses past an array's declared size")
+    b.add_argument("--build", type=Path, required=True)
+    b.add_argument("--jobs", type=int, default=6)
     args = ap.parse_args()
     if args.topic == "vram":
         vram(args.decomp)
+    elif args.topic == "bounds":
+        bounds(args.build, args.jobs)
     else:
         fixes(args.build, args.out)
 
