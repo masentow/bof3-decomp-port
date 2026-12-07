@@ -42,6 +42,8 @@ set(BOF3_GAME_OPTIONS
     -fwrapv
     -fno-strict-aliasing
     -fno-delete-null-pointer-checks
+    -fno-aggressive-loop-optimizations
+    -fno-isolate-erroneous-paths-dereference
     -fno-pic
     -fkeep-static-functions
 )
