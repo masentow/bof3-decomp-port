@@ -14,9 +14,11 @@
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
+#include <psyz/input.h>
 #include <psyz/system.h>
 #include <psyz/video.h>
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -81,6 +83,9 @@ void FirstRun(const std::filesystem::path& settings_dir) {
 // The port's state beside the game's own memory.
 struct App {
     bof3::Options options;
+    std::uint32_t soak_state = 0;  // xorshift32 state for --soak
+    std::uint16_t soak_buttons = 0;  // the buttons held, PS1 pad bit order
+    int soak_hold = 0;  // frames left before the next press
     bof3::OverlayRegistry overlays{bof3::generated::kProgramImages, bof3::os::SetExecutable};
 };
 
@@ -118,9 +123,40 @@ void Shutdown() {
     std::_Exit(out ? 0 : 1);
 }
 
+// `--soak`: port 0 is a digital pad holding a random set of buttons for a random 1 to 16 frames,
+// in place of the host's input. Select+Start held together (the soft reset) is left out.
+void SoakInput(App& app) {
+    constexpr std::uint16_t kSelect = 0x0001U;
+    constexpr std::uint16_t kStart = 0x0008U;
+    constexpr std::uint32_t kHoldMask = 0x0FU;
+    constexpr char kDigitalPad = 0x41;
+    constexpr int kButtonShift = 8;
+    constexpr unsigned kByteMask = 0xFFU;
+
+    if (app.soak_hold-- <= 0) {
+        std::uint32_t& x = app.soak_state;
+        x ^= x << 13U;
+        x ^= x >> 17U;
+        x ^= x << 5U;
+        app.soak_buttons = static_cast<std::uint16_t>(x >> 16U);
+        if ((app.soak_buttons & (kSelect | kStart)) == (kSelect | kStart)) {
+            app.soak_buttons &= static_cast<std::uint16_t>(~kSelect);
+        }
+        app.soak_hold = static_cast<int>(x & kHoldMask);
+    }
+    std::array<char, PSYZ_PAD_BUF_LEN> frame{};
+    frame[1] = kDigitalPad;
+    frame[2] = static_cast<char>(~(app.soak_buttons >> kButtonShift) & kByteMask);  // active low
+    frame[3] = static_cast<char>(~app.soak_buttons & kByteMask);
+    Psyz_PadsSet(0, frame.data(), static_cast<int>(frame.size()));
+}
+
 // Runs at the end of every VSync the game calls, on the game's thread: the CD sectors due.
 void OnVSync() {
     bof3::DeliverCdSectors();
+    if (g_app->options.soak_seed != 0) {
+        SoakInput(*g_app);
+    }
 
     long& frames_left = g_app->options.dump_after;
     if (frames_left <= 0) {
@@ -211,6 +247,7 @@ extern "C" void Port_EmiArchiveLoaded() {
 
 int main(int argc, char** argv) {
     static App app{bof3::ParseOptions(argc, argv)};
+    app.soak_state = static_cast<std::uint32_t>(app.options.soak_seed);
     g_app = &app;
 
     const auto disc = OpenDisc(app, SettingsDir());

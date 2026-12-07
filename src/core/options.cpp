@@ -13,13 +13,33 @@
 
 namespace bof3 {
 
+namespace {
+
+// One flag that takes a value (`--disc PATH`): true when `arg` was it and its value was read.
+bool ParseValueFlag(std::string_view arg, const char* value, Options& options,
+                    bool& internal_res_given) {
+    if (arg == "--disc") {
+        options.disc = value;
+    } else if (arg == "--internal-res") {
+        options.internal_res = static_cast<unsigned>(std::strtoul(value, nullptr, 10));
+        internal_res_given = true;
+    } else if (arg == "--soak") {
+        options.soak_seed = std::strtoul(value, nullptr, 10);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
 Options ParseOptions(int argc, char** argv) {
     Options options;
     bool internal_res_given = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
-        if (arg == "--disc" && i + 1 < argc) {
-            options.disc = argv[++i];
+        if (i + 1 < argc && ParseValueFlag(arg, argv[i + 1], options, internal_res_given)) {
+            ++i;
         } else if (arg == "--load-only") {
             options.load_only = true;
         } else if (arg == "--list-missing") {
@@ -27,9 +47,6 @@ Options ParseOptions(int argc, char** argv) {
         } else if (arg == "--dump-vram" && i + 2 < argc) {
             options.dump_after = std::strtol(argv[++i], nullptr, 10);
             options.dump_path = argv[++i];
-        } else if (arg == "--internal-res" && i + 1 < argc) {
-            options.internal_res = static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 10));
-            internal_res_given = true;
         } else if (!arg.starts_with("-") && std::filesystem::path(arg).extension() == ".cue") {
             options.disc = arg;
         }

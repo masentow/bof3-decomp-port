@@ -36,9 +36,11 @@ void CheckCommandLine() {
 
     const Options scaled = Parse({"bof3", "--internal-res", "4", "--dump-vram", "90", "out.ppm"});
     CHECK(scaled.internal_res == 4);
+    CHECK(Parse({"bof3", "--soak", "7"}).soak_seed == 7);
 
     const Options none = Parse({"bof3", "notes.txt"});
-    CHECK(none.disc.empty() && !none.load_only && none.dump_after == 0 && none.internal_res == 0);
+    CHECK(none.disc.empty() && !none.load_only && none.dump_after == 0 && none.internal_res == 0 &&
+          none.soak_seed == 0);
 }
 
 void CheckSettingsFile() {

@@ -15,6 +15,7 @@ struct Options {
     long dump_after = 0;  // write VRAM to dump_path after this many frames, then exit
     std::string dump_path;
     unsigned internal_res = 0;  // `--internal-res N`; 0 is PsyZ's AUTO, a VRAM dump pins 1
+    unsigned long soak_seed = 0;  // `--soak SEED`: random pad input from this seed; 0 is off
 };
 
 // The options in `argv`; unknown arguments are ignored.
