@@ -37,9 +37,9 @@ Acceptance: scripted input routes under lockstep at 1x, one per area of the game
 
 | line                                        | test                                               | state                  |
 | ------------------------------------------- | -------------------------------------------------- | ---------------------- |
-| every game function has a native body       | `bof3 --list-missing` prints nothing               | fail: 23 (see numbers) |
+| every game function has a native body       | `bof3 --list-missing` prints nothing               | partial: logo SDK only |
 | the bridge list is empty in a release build | release build refuses `--bridge`; bridge log empty | not started            |
-| zero faults on the hot path                 | fault counter at exit is 0 on every route          | partial: 1 low read    |
+| zero faults on the hot path                 | fault counter at exit is 0 on every route          | partial: 2 low reads   |
 | no original EMI code executed               | thunk-only pages; trap and fallback counters are 0 | pass to the title      |
 
 ### 3. Faithful
@@ -71,15 +71,16 @@ Optional and off by default, except the presentation basics: the IN and OPT rows
 
 ## The three numbers
 
-| number                                                              | before |                         now |
-| ------------------------------------------------------------------- | -----: | --------------------------: |
-| game functions with no native body (12,309 total; 112 logo SDK out) |  2,890 |                          23 |
-| frames in lockstep on the route (boot, title, new game, field map)  |      0 |                           0 |
-| hacks (the table below)                                             |      — | 60 shimmed units, 1 dropped |
+| number                                                              | before |                                  now |
+| ------------------------------------------------------------------- | -----: | -----------------------------------: |
+| game functions with no native body (12,352 total; 112 logo SDK out) |  2,890 |                                    0 |
+| frames in lockstep on the route (boot, title, new game, field map)  |      0 |                                    0 |
+| hacks (the table below)                                             |      — | 60 shimmed units, 1 patch, 0 dropped |
 
-The 23 are the 21 functions of `scena07/00/scenario_triggers.c`, the one unit no port-side shim can
-build (a block-scope `static` function declaration), and 2 in the executable. `bof3 --list-missing`
-lists them (135 with the logo's SDK copies).
+`bof3 --list-missing` lists only the 112 SDK copies inside the logo program, which the port skips
+(`Exec` stub). The last unit (`scena07/00/scenario_triggers.c`) builds through
+`patches/0001-scena07-file-scope-declaration.patch`; the 44 resident statics reach native code
+through their aliases.
 
 ## Hacks
 
@@ -108,7 +109,10 @@ current decomp no longer needs.
 | stub: `SeAutoVol`                                 |           1 | should ramp a sound effect's volume over time; logs once when hit                                                                                                                                        | implement it                                                                 |
 | fault handler: low read                           |           1 | `EMI_NextEntry` (emi.c:329) reads 0x00000000; the host cannot map page 0                                                                                                                                 | a port-side shim of that read, or the decomp's fix                           |
 | unit the port cannot build                        |           1 | `src/overlays/scenario/scena07/00/scenario_triggers.c`: scenario_triggers.c:13: invalid storage class for function ‘func_801FD610’                                                                       | the decomp change in DECOMP-FIXES.md                                         |
-| fault handler: call before refresh                | 1 mechanism | the game loads overlays itself; a call can arrive before the VSync refresh                                                                                                                               | the EMI seam (`PORT_EMI_ARCHIVE_LOADED`) refreshes when a load ends          |
+| port patch to a game unit (`patches/`)            |           1 | `0001-scena07-file-scope-declaration.patch`: what no forced include can express                                                                                                                          | each header names the decomp change that drops it                            |
+| resident static aliased (`bof3_static_<ADDR>`)    |          44 | a retail table points at a `static` of the executable or GAME.EMI #0                                                                                                                                     | stays: the alias is how the image table names a file-local function          |
+| compiler switches that keep the PS1 meaning       |           2 | `-fno-aggressive-loop-optimizations`: retail loops index past a declared size (`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`                                     | the decomp declares the retail sizes                                         |
+| fault handler: call before install                | 1 mechanism | a call reaching an image the EMI hook has not installed; never hit to frame 3000                                                                                                                         | deleted once the lockstep routes show it is never hit                        |
 | thunk traps (`int3` after each entry thunk)       | 1 mechanism | stops a jump into the middle of a function or a call with no native body, by name                                                                                                                        | stays as a diagnostic; never hit on a passing route                          |
 | fixed-address memory (RAM, scratchpad)            |  2 mappings | retail data holds absolute PS1 pointers                                                                                                                                                                  | inherent to the 32-bit host form; `docs/architecture.md` has the later forms |
 | prelude macro (`KERNEL_RAM` to KSEG0)             |           1 | the kernel block's physical address is in the host's unmappable first 64 KB                                                                                                                              | the decomp's `KERNEL_RAM` uses KSEG0                                         |
@@ -167,21 +171,23 @@ points alone are 367 lines.
 
 - **Reached: the title screen**, from the disc image and from the extracted folder. Its VRAM matches
   psx-machine running the retail code at the PS1's 5-bit colour depth.
-- **Then:** with no input the game leaves the title for its attract scene and faults in
-  `Area_FindOverlappingActor` (`area_scene_record.c:65`). The bridge and the per-function
-  differential test are the planned way to find the first wrong function.
-- **Stubs hit on the way to the title:** `Exec` (the logo movie is skipped) and `SsSetRVol`.
+- **Then: the attract scene runs past frame 3000** with no input (`Dauna Mine`, the intro text). Its
+  crash in `Area_FindOverlappingActor` was GCC removing the exit test of a loop that indexes 34
+  actor slots of a 30-entry array; `-fno-aggressive-loop-optimizations` closes the class, and
+  `tools/survey.py bounds` lists the 480 sites in 106 files where retail indexes past a declared
+  size. Program images install from the EMI hook; no call reached an image before its install.
+- **Stubs hit to frame 3000:** `Exec` (the logo movie is skipped), `SsSetRVol`,
+  `SsSepSetDecrescendo`. Low reads: `EMI_NextEntry` (0x0) and `Area_DrawGridActors` (0x32, the actor
+  key read before the bound check; faithful on the PS1).
 
 ## Backlog, in order
 
-1. The 4 units that do not build, port-side.
-1. Resident statics: the `static` functions of the executable and GAME.EMI #0 in the image table,
-   with a test.
 1. Bridge (`--bridge`, never in a release): an interpreter runs functions with no native body and
    logs them.
-1. The attract-scene crash, with the bridge and the per-function differential test.
+1. Headless soak: attract mode plus random input, crash log triaged in batches.
 1. Lockstep: `tools/lockstep`, psx-machine and the port on one input script, RAM compared per frame.
-1. The route: new game to the first field map.
+1. The route: new game to the first field map; then save backends and `bof3 save` at the first save
+   point.
 1. Input and quality of life; presentation; sound.
 1. VRAM transition audit, in parallel once lockstep captures exist.
 

@@ -183,12 +183,39 @@ def dropped_rows(build: Path) -> list[Row]:
     ]
 
 
+def generated_rows(build: Path) -> list[Row]:
+    """Port patches to game units and the resident statics' aliases."""
+    patches = sorted((ROOT / "patches").glob("*.patch"))
+    statics = sum(h.read_text().count(".globl") for h in (build / "gen" / "statics").glob("*.h"))
+    return [
+        Row(
+            "port patch to a game unit (`patches/`)",
+            str(len(patches)),
+            ", ".join(f"`{p.name}`" for p in patches) + ": what no forced include can express",
+            "each header names the decomp change that drops it",
+        ),
+        Row(
+            "resident static aliased (`bof3_static_<ADDR>`)",
+            str(statics),
+            "a retail table points at a `static` of the executable or GAME.EMI #0",
+            "stays: the alias is how the image table names a file-local function",
+        ),
+    ]
+
+
 FIXED_ROWS = [
     Row(
-        "fault handler: call before refresh",
+        "compiler switches that keep the PS1 meaning",
+        "2",
+        "`-fno-aggressive-loop-optimizations`: retail loops index past a declared size "
+        "(`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`",
+        "the decomp declares the retail sizes",
+    ),
+    Row(
+        "fault handler: call before install",
         "1 mechanism",
-        "the game loads overlays itself; a call can arrive before the VSync refresh",
-        "the EMI seam (`PORT_EMI_ARCHIVE_LOADED`) refreshes when a load ends",
+        "a call reaching an image the EMI hook has not installed; never hit to frame 3000",
+        "deleted once the lockstep routes show it is never hit",
     ),
     Row(
         "thunk traps (`int3` after each entry thunk)",
@@ -250,7 +277,7 @@ def main() -> None:
     args = ap.parse_args()
 
     rows = unit_shim_rows() + sdk_rows(args.build) + low_read_rows(args.build, args.log)
-    rows += dropped_rows(args.build) + FIXED_ROWS
+    rows += dropped_rows(args.build) + generated_rows(args.build) + FIXED_ROWS
     text = table(rows)
     if not args.write:
         print(text)
