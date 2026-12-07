@@ -1,3 +1,4 @@
+// The command line and bof3.toml, parsed into Options and Settings.
 #include "core/options.h"
 
 #include <cstdio>

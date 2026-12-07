@@ -40,28 +40,36 @@ set(BOF3_OS_SUFFIX $<IF:$<BOOL:${WIN32}>,windows,posix>)
 add_library(bof3_os STATIC src/os/memory_${BOF3_OS_SUFFIX}.cpp)
 target_include_directories(bof3_os PUBLIC src/os/include)
 
-# core: the address space model, the PS-X EXE loader, program images and their thunks, the
-# disc sources, options. No SDL, no PsyZ, no OS headers; unit-tested.
+# core: the address space model, the PS-X EXE loader, program images and their thunks,
+# options. No SDL, no PsyZ, no OS headers; unit-tested.
 add_library(
     bof3_core
     STATIC
     src/core/address_space.cpp
     src/core/call_hooks.cpp
-    src/core/disc/cue_image.cpp
-    src/core/disc/disc_path.cpp
-    src/core/disc/extracted_tree.cpp
-    src/core/disc_source.cpp
     src/core/options.cpp
     src/core/overlay_registry.cpp
     src/core/psx_exe.cpp
 )
-target_include_directories(bof3_core PUBLIC src/core/include PRIVATE src/core)
+target_include_directories(bof3_core PUBLIC src/core/include)
 target_include_directories(
     bof3_core
     SYSTEM
     PRIVATE third_party/tomlplusplus/include
 )
-target_link_libraries(bof3_core PUBLIC OpenSSL::Crypto)
+
+# disc: the game's disc from a CUE/BIN image or extracted files, and its identity check. No
+# SDL, no PsyZ, no OS headers; unit-tested.
+add_library(
+    bof3_disc
+    STATIC
+    src/disc/cue_image.cpp
+    src/disc/disc_path.cpp
+    src/disc/disc_source.cpp
+    src/disc/extracted_tree.cpp
+)
+target_include_directories(bof3_disc PUBLIC src/disc/include)
+target_link_libraries(bof3_disc PUBLIC OpenSSL::Crypto)
 
 # dev: diagnostics behind the fault and trap hook (an unserved call named, the fallback
 # install, low-pointer reads); later the bridge interpreter and lockstep.
@@ -75,7 +83,7 @@ add_library(
 target_include_directories(bof3_dev PUBLIC src/dev/include)
 target_link_libraries(bof3_dev PUBLIC bof3_core)
 
-foreach(layer bof3_os bof3_core bof3_dev)
+foreach(layer bof3_os bof3_core bof3_disc bof3_dev)
     target_compile_options(
         ${layer}
         PUBLIC -fno-exceptions -fno-rtti
@@ -95,7 +103,10 @@ if(NOT WIN32) # the tests fork to watch the trap end a process
         tests/psx_exe_test.cpp
         tests/static_handlers_test.cpp
     )
-    target_link_libraries(bof3_core_tests PRIVATE bof3_core bof3_dev bof3_os)
+    target_link_libraries(
+        bof3_core_tests
+        PRIVATE bof3_core bof3_disc bof3_dev bof3_os
+    )
     target_compile_options(bof3_core_tests PRIVATE ${BOF3_WARNINGS})
     target_link_options(bof3_core_tests PRIVATE -no-pie)
     add_test(NAME core COMMAND bof3_core_tests)

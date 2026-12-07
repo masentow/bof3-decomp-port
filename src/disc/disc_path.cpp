@@ -1,5 +1,5 @@
 // Disc path normalisation and the byte reads the disc formats share.
-#include "disc/disc_path.h"
+#include "disc_path.h"
 
 #include <cctype>
 #include <cstddef>

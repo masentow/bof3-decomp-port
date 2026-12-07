@@ -9,7 +9,7 @@
 // rate.
 #include "sdk/cd.h"
 
-#include "core/disc_source.h"
+#include "disc/disc_source.h"
 
 #include <psyz/cd.h>
 

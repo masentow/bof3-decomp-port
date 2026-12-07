@@ -1,6 +1,6 @@
 // Both disc back ends on synthetic discs: an extracted tree (in two spellings) and a CUE/BIN
 // image with a minimal ISO 9660 directory, then the identity check.
-#include "core/disc_source.h"
+#include "disc/disc_source.h"
 
 #include "check.h"
 

@@ -4,8 +4,8 @@
 // and hashes.
 #pragma once
 
-#include "core/disc_source.h"
 #include "core/overlay_registry.h"
+#include "disc/disc_source.h"
 
 #include <span>
 

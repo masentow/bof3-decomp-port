@@ -194,7 +194,7 @@ target_include_directories(
 )
 target_compile_definitions(bof3_sdk PRIVATE __psyz)
 target_compile_options(bof3_sdk PRIVATE ${BOF3_WARNINGS})
-target_link_libraries(bof3_sdk PUBLIC bof3_core)
+target_link_libraries(bof3_sdk PUBLIC bof3_core bof3_disc)
 
 # --- app: the entry, the generated image glue and the game, linked as one binary ---------
 add_executable(
@@ -237,6 +237,7 @@ target_link_libraries(
     PRIVATE
         bof3_sdk
         bof3_core
+        bof3_disc
         bof3_dev
         bof3_os
         "${BOF3_PSYZ_LIB}"

@@ -1,7 +1,7 @@
 // The CUE/BIN disc image: the first track's raw sectors, files found through ISO 9660.
-#include "core/disc_source.h"
+#include "disc/disc_source.h"
 
-#include "disc/disc_path.h"
+#include "disc_path.h"
 
 #include <array>
 #include <cstdint>

@@ -1,8 +1,8 @@
 // The extracted disc: files as a disc extractor wrote them, served as the raw sectors the
 // drive would return. Names match whatever the extractor did with case and ";1" versions.
-#include "core/disc_source.h"
+#include "disc/disc_source.h"
 
-#include "disc/disc_path.h"
+#include "disc_path.h"
 
 #include <algorithm>
 #include <array>

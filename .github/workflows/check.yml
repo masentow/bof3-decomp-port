@@ -41,4 +41,4 @@ jobs:
       - name: Build the port core (x86, large-address-aware)
         run: |
           cmake -S . -B build/win32 -G Ninja -DBOF3_DECOMP_DIR=/nonexistent
-          cmake --build build/win32 --target bof3_core bof3_os bof3_dev
+          cmake --build build/win32 --target bof3_core bof3_disc bof3_os bof3_dev

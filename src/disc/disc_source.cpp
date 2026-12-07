@@ -1,6 +1,6 @@
 // What every disc source shares: whole-file reads, finding the disc among the candidates,
 // and checking it is the release the port is built for.
-#include "core/disc_source.h"
+#include "disc/disc_source.h"
 
 #include <openssl/sha.h>
 

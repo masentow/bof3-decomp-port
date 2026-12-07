@@ -20,7 +20,7 @@ KeepEmptyLinesAtTheStartOfBlocks: false
 IncludeBlocks: Regroup
 IncludeIsMainRegex: "(_posix|_windows)?$"
 IncludeCategories:
-  - Regex: '^"(core|os|sdk|game|dev|app)/'
+  - Regex: '^"(core|disc|os|sdk|game|dev|app)/'
     Priority: 2
   - Regex: '^<(SDL3|psyz|toml\+\+|minicoro|openssl)'
     Priority: 3

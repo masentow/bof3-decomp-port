@@ -2,11 +2,11 @@
 // space, loads the executable, then runs the game's own startup (stup2's BSS clear, SYS_Main)
 // natively.
 #include "core/address_space.h"
-#include "core/disc_source.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
 #include "core/psx_exe.h"
 #include "dev/call_redirect.h"
+#include "disc/disc_source.h"
 #include "game/images.h"
 #include "os/memory.h"
 #include "sdk/cd.h"
