@@ -181,6 +181,7 @@ add_library(
     OBJECT
     src/sdk/cd.cpp
     src/sdk/gpu.cpp
+    src/sdk/gpu_primitives.cpp
     src/sdk/kernel.cpp
     src/sdk/missing.cpp
 )
