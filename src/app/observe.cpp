@@ -34,7 +34,9 @@
 #if defined(__linux__)
 #include <csignal>  // IWYU pragma: keep (sigaction, SIGPROF)
 #include <pthread.h>
+#include <sys/uio.h>
 #include <ucontext.h>  // IWYU pragma: keep
+#include <unistd.h>
 #endif
 
 #define TOML_EXCEPTIONS 0
@@ -169,19 +171,31 @@ pthread_t g_game_thread;
 extern "C" const char __executable_start;  // NOLINT: the linker's names for the text bounds
 extern "C" const char etext;  // NOLINT
 
-// SIGPROF on the game thread while it hangs: the interrupted pc, then every word above the
-// stack pointer that points into the executable's code (return addresses, and some noise). No
-// unwinder: libgcc's faults at minicoro's dummy return address.
+std::atomic<std::uintptr_t> g_hang_esp{0};
+
+// SIGPROF on the game thread while it hangs: its pc and stack pointer.
 void SampleStack(int /*signal*/, siginfo_t* /*info*/, void* context) {
     const auto& regs = static_cast<ucontext_t*>(context)->uc_mcontext.gregs;
+    g_hang_stack[0] = static_cast<std::uintptr_t>(regs[REG_EIP]);
+    g_hang_esp = static_cast<std::uintptr_t>(regs[REG_ESP]);
+    g_hang_depth = 1;
+}
+
+// The words above the sampled stack pointer that point into the executable's code (return
+// addresses, and some noise), read through process_vm_readv so an unmapped page ends the scan
+// instead of faulting. No unwinder: libgcc's faults at minicoro's dummy return address.
+void ScanHangStack() {
+    std::array<std::uintptr_t, kScanWords> words{};
+    iovec local{.iov_base = words.data(), .iov_len = sizeof(words)};
+    iovec remote{.iov_base = reinterpret_cast<void*>(g_hang_esp.load()), .iov_len = sizeof(words)};
+    const auto read = process_vm_readv(getpid(), &local, 1, &remote, 1, 0);
     const auto text_begin = reinterpret_cast<std::uintptr_t>(&__executable_start);
     const auto text_end = reinterpret_cast<std::uintptr_t>(&etext);
-    std::size_t depth = 0;
-    g_hang_stack[depth++] = static_cast<std::uintptr_t>(regs[REG_EIP]);
-    const auto* word = reinterpret_cast<const std::uintptr_t*>(regs[REG_ESP]);
-    for (std::size_t i = 0; i < kScanWords && depth < kMaxStack; ++i) {
-        if (word[i] >= text_begin && word[i] < text_end) {
-            g_hang_stack[depth++] = word[i];
+    std::size_t depth = 1;
+    const auto count = read > 0 ? static_cast<std::size_t>(read) / sizeof(std::uintptr_t) : 0;
+    for (std::size_t i = 0; i < count && depth < kMaxStack; ++i) {
+        if (words[i] >= text_begin && words[i] < text_end) {
+            g_hang_stack[depth++] = words[i];
         }
     }
     g_hang_depth = static_cast<int>(depth);
@@ -196,6 +210,9 @@ void SampleGameThread() {
     pthread_kill(g_game_thread, SIGPROF);
     for (int i = 0; i < 100 && g_hang_depth.load() < 0; ++i) {  // up to a second
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (g_hang_depth.load() > 0) {
+        ScanHangStack();
     }
 }
 #endif
