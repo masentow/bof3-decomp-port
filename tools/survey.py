@@ -106,6 +106,10 @@ def fixes(build: Path, out: Path) -> None:
         "",
     ]
     lines += [f"- {kind}: {n}" for kind, n in counts.items() if n]
+    lines += ["", "## Port patches the decomp can absorb", ""]
+    for patch in sorted((ROOT / "patches").glob("*.patch")):
+        header = patch.read_text().split("\n--- ", 1)[0].strip()
+        lines += [f"### {patch.name}", "", header, ""]
     lines += ["", SEAMS]
 
     out.parent.mkdir(parents=True, exist_ok=True)
