@@ -185,12 +185,12 @@ add_library(
     src/sdk/missing.cpp
 )
 add_dependencies(bof3_sdk psyz_port)
+target_include_directories(bof3_sdk PUBLIC src/sdk/include)
 target_include_directories(
     bof3_sdk
-    PUBLIC src/sdk/include
-    PRIVATE third_party/psyz/psyz/include
+    SYSTEM
+    PRIVATE third_party/psyz/psyz/include third_party/minicoro
 )
-target_include_directories(bof3_sdk SYSTEM PRIVATE third_party/minicoro)
 target_compile_definitions(bof3_sdk PRIVATE __psyz)
 target_compile_options(bof3_sdk PRIVATE ${BOF3_WARNINGS})
 target_link_libraries(bof3_sdk PUBLIC bof3_core)
@@ -205,10 +205,8 @@ add_executable(
     $<TARGET_OBJECTS:bof3_game>
 )
 add_dependencies(bof3 psyz_port)
-target_include_directories(
-    bof3
-    PRIVATE src/game/include third_party/psyz/psyz/include
-)
+target_include_directories(bof3 PRIVATE src/game/include)
+target_include_directories(bof3 SYSTEM PRIVATE third_party/psyz/psyz/include)
 target_compile_options(bof3 PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${BOF3_WARNINGS}>)
 target_compile_definitions(bof3 PRIVATE __psyz)
 if(WIN32)

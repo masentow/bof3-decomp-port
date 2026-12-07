@@ -9,16 +9,19 @@
 // rate.
 #include "sdk/cd.h"
 
-#include <chrono>
-#include <cstdio>
-#include <cstring>
+#include "core/disc_source.h"
 
 #include <psyz/cd.h>
 
-#include "core/disc_source.h"
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <optional>
 
 extern "C" {
-typedef void (*CdlCB)(unsigned char, unsigned char*);
+using CdlCB = void (*)(unsigned char, unsigned char*);
 CdlCB CdReadyCallback(CdlCB func);
 int CdReady(int mode, unsigned char* result);
 }
@@ -27,15 +30,19 @@ namespace {
 
 constexpr int kCdlDataReady = 1;
 constexpr double kSectorsPerSecond = 150.0;  // double speed (CdlModeSpeed), 2048-byte sectors
-constexpr int kMaxSectorsPerCall = 16;       // after a stall, catch up gradually
+constexpr int kMaxSectorsPerCall = 16;  // after a stall, catch up gradually
 
 bof3::DiscSource* g_source;
 
 // PsyZ's read hook for an extracted tree; a negative return is a disk error to libcd.
 int ReadSector(PsyzCdRead* read) {
-    if (!g_source || read->size > bof3::kRawSectorSize) return -1;
+    if (!g_source || read->size > bof3::kRawSectorSize) {
+        return -1;
+    }
     std::uint8_t raw[bof3::kRawSectorSize];
-    if (!g_source->ReadSector(read->sector, raw)) return -1;
+    if (!g_source->ReadSector(read->sector, raw)) {
+        return -1;
+    }
     std::memcpy(read->buffer, raw, read->size);
     return static_cast<int>(read->size);
 }
@@ -44,14 +51,18 @@ int ReadSector(PsyzCdRead* read) {
 struct CdlLoc {
     std::uint8_t minute, second, sector, track;
 };
+
 struct CdlFile {
     CdlLoc pos;
     std::uint32_t size;
     char name[16];
 };
+
 static_assert(sizeof(CdlFile) == 24);
 
-std::uint8_t Bcd(std::uint32_t v) { return static_cast<std::uint8_t>((v / 10) << 4 | (v % 10)); }
+std::uint8_t Bcd(std::uint32_t v) {
+    return static_cast<std::uint8_t>((v / 10) << 4 | (v % 10));
+}
 
 }  // namespace
 
@@ -60,7 +71,9 @@ namespace bof3 {
 bool AttachDisc(DiscSource& source) {
     g_source = &source;
     if (const auto cue = source.Cue(); !cue.empty()) {
-        if (Psyz_CdSetDiskPath(cue.string().c_str()) == 0) return true;
+        if (Psyz_CdSetDiskPath(cue.string().c_str()) == 0) {
+            return true;
+        }
         std::fprintf(stderr, "bof3: PsyZ cannot read the CUE sheet %s\n", cue.string().c_str());
         return false;
     }
@@ -76,7 +89,7 @@ void DeliverCdSectors() {
     Clock::time_point now = Clock::now();
     budget += std::chrono::duration<double>(now - last).count() * kSectorsPerSecond;
     last = now;
-    if (budget > kMaxSectorsPerCall) budget = kMaxSectorsPerCall;
+    budget = std::min<double>(budget, kMaxSectorsPerCall);
 
     while (budget >= 1.0) {
         CdlCB ready = CdReadyCallback(nullptr);
@@ -98,7 +111,9 @@ extern "C" {
 // libcd CdSearchFile: the file's position (BCD minute/second/sector) and size.
 CdlFile* CdSearchFile(CdlFile* fp, char* name) {
     auto file = g_source ? g_source->Find(name) : std::nullopt;
-    if (!file) return nullptr;
+    if (!file) {
+        return nullptr;
+    }
     std::uint32_t frames = file->lba + 150;
     fp->pos = {Bcd(frames / (60 * 75)), Bcd(frames / 75 % 60), Bcd(frames % 75), 0};
     fp->size = file->size;

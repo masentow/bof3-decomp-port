@@ -14,10 +14,11 @@ import sys
 
 
 def load(path: str) -> bytes:
-    data = open(path, "rb").read()
+    with open(path, "rb") as f:
+        data = f.read()
     if not data.startswith(b"P6\n1024 512\n255\n"):
         sys.exit(f"{path}: not a 1024x512 VRAM dump")
-    return data[len(b"P6\n1024 512\n255\n"):]
+    return data[len(b"P6\n1024 512\n255\n") :]
 
 
 def main() -> None:

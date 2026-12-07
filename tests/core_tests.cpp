@@ -1,16 +1,5 @@
 // The port core on synthetic inputs, no game data: the address space, program images
 // (install, window reuse, the trap, a wrong image), the disc sources and PS-X EXE loading.
-#include <cstdio>
-#include <cstring>
-#include <filesystem>
-#include <fstream>
-#include <string>
-#include <vector>
-
-#include <fcntl.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
 #include "core/address_space.h"
 #include "core/call_hooks.h"
 #include "core/disc_source.h"
@@ -19,22 +8,37 @@
 #include "dev/call_redirect.h"
 #include "os/memory.h"
 
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
 namespace {
 
 int g_failures;
 
 void Check(bool ok, const char* what, int line) {
-    if (ok) return;
+    if (ok) {
+        return;
+    }
     std::fprintf(stderr, "core_tests.cpp:%d: FAILED: %s\n", line, what);
     ++g_failures;
 }
+
 #define CHECK(expr) Check((expr), #expr, __LINE__)
 
 using namespace bof3;
 
 std::uint32_t Fnv1a(const std::vector<std::uint8_t>& bytes) {
     std::uint32_t h = 0x811C9DC5u;
-    for (std::uint8_t b : bytes) h = (h ^ b) * 0x01000193u;
+    for (std::uint8_t b : bytes) {
+        h = (h ^ b) * 0x01000193u;
+    }
     return h;
 }
 
@@ -43,25 +47,42 @@ constexpr std::uint32_t kWindow = 0x80100000u;
 constexpr std::uint32_t kFunctionSize = 16;
 constexpr std::uint32_t kTable = 0x80120000u;  // a retail table of code addresses
 
-extern "C" int FirstA() { return 1; }
-extern "C" int SecondA() { return 2; }
-extern "C" int FirstB() { return 3; }
+extern "C" int FirstA() {
+    return 1;
+}
+
+extern "C" int SecondA() {
+    return 2;
+}
+
+extern "C" int FirstB() {
+    return 3;
+}
 
 std::vector<std::uint8_t> RetailCode(std::uint8_t seed) {
     std::vector<std::uint8_t> code(2 * kFunctionSize);
-    for (std::size_t i = 0; i < code.size(); ++i) code[i] = static_cast<std::uint8_t>(seed + i * 7);
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        code[i] = static_cast<std::uint8_t>(seed + i * 7);
+    }
     return code;
 }
 
 std::uint32_t HashOf(const std::vector<std::uint8_t>& code, std::uint32_t index) {
-    return Fnv1a({code.begin() + index * kFunctionSize, code.begin() + (index + 1) * kFunctionSize});
+    return Fnv1a(
+        {code.begin() + index * kFunctionSize, code.begin() + (index + 1) * kFunctionSize});
 }
 
-const void* NoBody(std::uint32_t address) { return reinterpret_cast<const void*>(address); }
+const void* NoBody(std::uint32_t address) {
+    return reinterpret_cast<const void*>(address);
+}
 
-void Load(const std::vector<std::uint8_t>& code) { std::memcpy(HostPointer(kWindow), code.data(), code.size()); }
+void Load(const std::vector<std::uint8_t>& code) {
+    std::memcpy(HostPointer(kWindow), code.data(), code.size());
+}
 
-int CallAt(std::uint32_t address) { return reinterpret_cast<int (*)()>(static_cast<std::uintptr_t>(address))(); }
+int CallAt(std::uint32_t address) {
+    return reinterpret_cast<int (*)()>(static_cast<std::uintptr_t>(address))();
+}
 
 // The exit status of a child process that calls `address` (a call the port cannot serve ends
 // the process, so it runs in a child with its message silenced).
@@ -82,12 +103,16 @@ void TestProgramImages() {
     const auto code_a = RetailCode(0x10);
     const auto code_b = RetailCode(0x80);
     const ImageFunction functions_a[] = {
-        {kWindow, kFunctionSize, HashOf(code_a, 0), "FirstA", reinterpret_cast<const void*>(&FirstA)},
-        {kWindow + kFunctionSize, kFunctionSize, HashOf(code_a, 1), "SecondA", reinterpret_cast<const void*>(&SecondA)},
+        {kWindow, kFunctionSize, HashOf(code_a, 0), "FirstA",
+         reinterpret_cast<const void*>(&FirstA)},
+        {kWindow + kFunctionSize, kFunctionSize, HashOf(code_a, 1), "SecondA",
+         reinterpret_cast<const void*>(&SecondA)},
     };
     const ImageFunction functions_b[] = {
-        {kWindow, kFunctionSize, HashOf(code_b, 0), "FirstB", reinterpret_cast<const void*>(&FirstB)},
-        {kWindow + kFunctionSize, kFunctionSize, HashOf(code_b, 1), "SecondB", NoBody(kWindow + kFunctionSize)},
+        {kWindow, kFunctionSize, HashOf(code_b, 0), "FirstB",
+         reinterpret_cast<const void*>(&FirstB)},
+        {kWindow + kFunctionSize, kFunctionSize, HashOf(code_b, 1), "SecondB",
+         NoBody(kWindow + kFunctionSize)},
     };
     const ProgramImage images[] = {{"a", functions_a}, {"b", functions_b}};
     OverlayRegistry registry(images, os::SetExecutable);
@@ -133,7 +158,8 @@ void TestProgramImages() {
 void TestPsxExe() {
     std::vector<std::uint8_t> file(0x800 + 0x10, 0);
     std::memcpy(file.data(), "PS-X EXE", 8);
-    const std::uint32_t header[] = {0x80010000u /*pc0*/, 0, 0x80010000u /*t_addr*/, 0x10 /*t_size*/};
+    const std::uint32_t header[] = {0x80010000u /*pc0*/, 0, 0x80010000u /*t_addr*/,
+                                    0x10 /*t_size*/};
     std::memcpy(file.data() + 0x10, header, sizeof(header));
     std::memset(file.data() + 0x800, 0xAB, 0x10);
     PsxExe exe{};
@@ -145,16 +171,20 @@ void TestPsxExe() {
 
 void TestExtractedTree() {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / ("bof3-core-tests-" + std::to_string(getpid()));
+    const fs::path root =
+        fs::temp_directory_path() / ("bof3-core-tests-" + std::to_string(getpid()));
     fs::create_directories(root / "BIN");
     const std::string cnf = "BOOT = cdrom:\\SLUS_004.22;1\n";
     std::vector<std::uint8_t> data(kSectorSize + 100);
-    for (std::size_t i = 0; i < data.size(); ++i) data[i] = static_cast<std::uint8_t>(i);
+    for (std::size_t i = 0; i < data.size(); ++i) {
+        data[i] = static_cast<std::uint8_t>(i);
+    }
     std::vector<std::uint8_t> xa(2 * kXaSectorSize, 0x5A);
     std::ofstream(root / "SYSTEM.CNF", std::ios::binary) << cnf;
     std::ofstream(root / "SLUS_004.22", std::ios::binary)
         .write(reinterpret_cast<const char*>(data.data()), data.size());
-    std::ofstream(root / "BIN/A.STR", std::ios::binary).write(reinterpret_cast<const char*>(xa.data()), xa.size());
+    std::ofstream(root / "BIN/A.STR", std::ios::binary)
+        .write(reinterpret_cast<const char*>(xa.data()), xa.size());
 
     const LayoutFile layout[] = {
         {"SYSTEM.CNF", 20, static_cast<std::uint32_t>(cnf.size())},
@@ -164,7 +194,9 @@ void TestExtractedTree() {
     const fs::path candidates[] = {root / "missing", root};
     const auto disc = LocateDisc(candidates, layout);
     CHECK(disc != nullptr);
-    if (!disc) return;
+    if (!disc) {
+        return;
+    }
 
     const auto exe = disc->Find("\\SLUS_004.22;1");
     CHECK(exe && exe->lba == 21 && exe->size == data.size());
@@ -183,7 +215,8 @@ void TestExtractedTree() {
     const std::string sha = Sha1Hex(cnf_bytes);
     const IdentityFile files[] = {{"SYSTEM.CNF", right[0].size, sha.c_str()}};
     CHECK(!CheckIdentity(*disc, {"SLUS-00422", "NTSC-U", files}));
-    const IdentityFile wrong[] = {{"SYSTEM.CNF", right[0].size, "0000000000000000000000000000000000000000"}};
+    const IdentityFile wrong[] = {
+        {"SYSTEM.CNF", right[0].size, "0000000000000000000000000000000000000000"}};
     CHECK(CheckIdentity(*disc, {"SLUS-00422", "NTSC-U", wrong}).has_value());
     CHECK(Sha1Hex({}) == "da39a3ee5e6b4b0d3255bfef95601890afd80709");
 
@@ -193,10 +226,14 @@ void TestExtractedTree() {
 }  // namespace
 
 int main() {
-    if (!os::MapFixed(kRamBase, kRamSize, "main RAM")) return 1;
+    if (!os::MapFixed(kRamBase, kRamSize, "main RAM")) {
+        return 1;
+    }
     TestPsxExe();
     TestProgramImages();
     TestExtractedTree();
-    if (g_failures == 0) std::printf("core tests: all passed\n");
+    if (g_failures == 0) {
+        std::printf("core tests: all passed\n");
+    }
     return g_failures == 0 ? 0 : 1;
 }

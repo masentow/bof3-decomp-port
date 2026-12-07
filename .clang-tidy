@@ -1,0 +1,30 @@
+# The port's C++ (src/, tests/). Generated code and the game's C are not linted. Left out:
+# int-to-pointer casts (PS1 addresses are pointers by design), designated initialisers for
+# every aggregate, and literal-suffix case.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  performance-*,
+  -performance-no-int-to-ptr,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  -modernize-avoid-c-arrays,
+  -modernize-use-designated-initializers,
+  readability-*,
+  -readability-identifier-length,
+  -readability-magic-numbers,
+  -readability-implicit-bool-conversion,
+  -readability-braces-around-statements,
+  -readability-uppercase-literal-suffix,
+  misc-include-cleaner
+WarningsAsErrors: "*"
+HeaderFilterRegex: "src/.*"
+CheckOptions:
+  # Umbrella headers stay umbrella headers; libc's internal headers are not includes.
+  - key: misc-include-cleaner.IgnoreHeaders
+    value: "toml\\+\\+/.*;SDL3/.*;psyz/.*;minicoro.h;openssl/.*;bits/.*;sys/ucontext.h;signal.h"
+  - key: readability-function-size.LineThreshold
+    value: 50
+  - key: readability-function-cognitive-complexity.Threshold
+    value: 15

@@ -4,10 +4,10 @@
 // and hashes.
 #pragma once
 
-#include <span>
-
 #include "core/disc_source.h"
 #include "core/overlay_registry.h"
+
+#include <span>
 
 namespace bof3::generated {
 

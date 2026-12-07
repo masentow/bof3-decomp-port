@@ -13,8 +13,8 @@ never copied or edited:
 
 `declare` covers a call the 1997 compiler took as an implicit `int f()` before the unit's own
 definition of `f` (a `static` one, or one returning another type): the definition's prototype
-is declared up front. `hide` covers a unit that declares a name with a different type, qualifier or linkage than a
-header it includes (a `static` definition after a header prototype, a `volatile` or `const`
+is declared up front. `hide` covers a unit that declares a name with a different type,
+qualifier or linkage than a header it includes (a `static` definition after a header prototype, a `volatile` or `const`
 view): the unit's leading includes are read once with NAME renamed, so only the unit's own
 declaration remains. `lvalue` covers `#define NAME ((T)X)` assigned through (cast-as-lvalue,
 an old-compiler idiom): after the leading includes NAME becomes `(*(T*)&(X))`.
@@ -31,7 +31,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 INCLUDE = re.compile(r'^\s*#\s*include\s+(["<])([^">]+)[">]')
-CAST_VIEW = re.compile(r"^\s*#\s*define\s+(\w+)(\([^)]*\))?\s+\(\s*\(([^()]+?\**)\s*\)\s*(.+?)\s*\)\s*(?://.*|/\*.*)?$")
+CAST_VIEW = re.compile(
+    r"^\s*#\s*define\s+(\w+)(\([^)]*\))?\s+\(\s*\(([^()]+?\**)\s*\)\s*(.+?)\s*\)\s*(?://.*|/\*.*)?$"
+)
 
 
 KINDS = ("defines", "includes", "declare", "hide", "lvalue")
@@ -67,10 +69,12 @@ class Fix:
 
 def guarded(header: Path) -> bool:
     """Whether the header can be read twice: an include guard or `#pragma once` opens it."""
-    lines = [l.strip() for l in header.read_text(errors="replace").splitlines()]
-    code = [l for l in lines if l and not l.startswith(("/*", "*", "//"))]
-    return bool(code) and (code[0].startswith("#pragma once") or
-                           (code[0].startswith("#ifndef") and len(code) > 1 and code[1].startswith("#define")))
+    lines = [line.strip() for line in header.read_text(errors="replace").splitlines()]
+    code = [line for line in lines if line and not line.startswith(("/*", "*", "//"))]
+    return bool(code) and (
+        code[0].startswith("#pragma once")
+        or (code[0].startswith("#ifndef") and len(code) > 1 and code[1].startswith("#define"))
+    )
 
 
 def resolve(name: str, quoted: bool, unit: Path, search: list[Path]) -> Path | None:

@@ -1,20 +1,6 @@
 // The app: the port's entry. It finds and checks the user's disc, maps the PS1 address
 // space, loads the executable, then runs the game's own startup (stup2's BSS clear, SYS_Main)
 // natively.
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <filesystem>
-#include <memory>
-#include <optional>
-#include <string>
-#include <string_view>
-
-#include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_stdinc.h>
-#include <psyz/system.h>
-#include <psyz/video.h>
-
 #include "core/address_space.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
@@ -25,8 +11,22 @@
 #include "sdk/cd.h"
 #include "sdk/stubs.h"
 
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
+#include <psyz/system.h>
+#include <psyz/video.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+
 extern "C" {
-void stup2(void);     // the decomp's model of the PsyQ startup: clears the executable's BSS
+void stup2(void);  // the decomp's model of the PsyQ startup: clears the executable's BSS
 void SYS_Main(void);  // the game's main loop; never returns
 }
 
@@ -47,7 +47,9 @@ std::filesystem::path ExecutableDir() {
 std::filesystem::path SettingsDir() {
     std::error_code ec;
     const std::filesystem::path exe_dir = ExecutableDir();
-    if (!exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec)) return exe_dir;
+    if (!exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec)) {
+        return exe_dir;
+    }
     std::unique_ptr<char, decltype(&SDL_free)> pref(SDL_GetPrefPath("", "bof3-port"), SDL_free);
     return pref ? std::filesystem::path(pref.get()) : std::filesystem::path{};
 }
@@ -63,11 +65,13 @@ int FirstRun(const std::filesystem::path& settings_dir) {
     std::fprintf(stderr,
                  "bof3: the game disc was not found.\n"
                  "  This port runs your own copy of Breath of Fire III (USA, %s), either:\n"
-                 "    - the disc image:   bof3 \"Breath of Fire III (USA).cue\"   (or drop the .cue on bof3)\n"
+                 "    - the disc image:   bof3 \"Breath of Fire III (USA).cue\"   (or drop the "
+                 ".cue on bof3)\n"
                  "    - extracted files:  a folder with SYSTEM.CNF, SLUS_004.22 and BIN/,\n"
                  "                        given with --disc FOLDER or placed beside bof3\n"
                  "  To remember it, write  disc = \"/path/to/it\"  in %s\n",
-                 bof3::generated::kDiscIdentity.serial, (settings_dir / kSettingsFile).string().c_str());
+                 bof3::generated::kDiscIdentity.serial,
+                 (settings_dir / kSettingsFile).string().c_str());
     return 2;
 }
 
@@ -76,13 +80,15 @@ struct App {
     bof3::Options options;
     bof3::OverlayRegistry overlays{bof3::generated::kProgramImages, bof3::os::SetExecutable};
 };
+
 App* g_app;
 
 // Runs on every way out of the game: a normal end, --dump-vram, an unserved call.
 void Shutdown() {
     bof3::ReportStubs();
-    if (const std::size_t hits = bof3::FallbackHits())
+    if (const std::size_t hits = bof3::FallbackHits()) {
         std::fprintf(stderr, "bof3: %zu calls reached an image before it was installed\n", hits);
+    }
     std::fflush(nullptr);
 }
 
@@ -108,18 +114,27 @@ void DumpVram() {
 void OnVSync() {
     bof3::DeliverCdSectors();
     g_app->overlays.Refresh();
-    if (g_app->options.dump_after > 0 && --g_app->options.dump_after == 0) DumpVram();
+    if (g_app->options.dump_after > 0 && --g_app->options.dump_after == 0) {
+        DumpVram();
+    }
 }
 
 void ReportMissingBodies(const bof3::OverlayRegistry& overlays, bool list) {
     const auto missing = overlays.MissingBodies();
-    if (missing.empty()) return;
+    if (missing.empty()) {
+        return;
+    }
     std::size_t total = 0;
-    for (const bof3::ProgramImage& image : bof3::generated::kProgramImages) total += image.functions.size();
-    std::fprintf(stderr, "bof3: %zu of %zu game functions have no native body yet%s\n", missing.size(), total,
-                 list ? ":" : " (--list-missing names them)");
-    if (list)
-        for (const bof3::ImageFunction* f : missing) std::fprintf(stderr, "  0x%08X %s\n", f->address, f->name);
+    for (const bof3::ProgramImage& image : bof3::generated::kProgramImages) {
+        total += image.functions.size();
+    }
+    std::fprintf(stderr, "bof3: %zu of %zu game functions have no native body yet%s\n",
+                 missing.size(), total, list ? ":" : " (--list-missing names them)");
+    if (list) {
+        for (const bof3::ImageFunction* f : missing) {
+            std::fprintf(stderr, "  0x%08X %s\n", f->address, f->name);
+        }
+    }
 }
 
 }  // namespace
@@ -131,27 +146,36 @@ int main(int argc, char** argv) {
     const bof3::Settings settings =
         bof3::ReadSettings(settings_dir.empty() ? settings_dir : settings_dir / kSettingsFile);
     std::error_code ec;
-    const auto disc = bof3::LocateDisc(
-        bof3::DiscCandidates(app.options, settings, ExecutableDir(), std::filesystem::current_path(ec)),
-        bof3::generated::kDiscLayout);
-    if (!disc) return FirstRun(settings_dir);
+    const auto disc = bof3::LocateDisc(bof3::DiscCandidates(app.options, settings, ExecutableDir(),
+                                                            std::filesystem::current_path(ec)),
+                                       bof3::generated::kDiscLayout);
+    if (!disc) {
+        return FirstRun(settings_dir);
+    }
     if (const auto wrong = bof3::CheckIdentity(*disc, bof3::generated::kDiscIdentity)) {
-        std::fprintf(stderr, "bof3: %s is not the expected disc: %s\n", disc->Describe().c_str(), wrong->c_str());
+        std::fprintf(stderr, "bof3: %s is not the expected disc: %s\n", disc->Describe().c_str(),
+                     wrong->c_str());
         return 2;
     }
     std::printf("bof3: %s\n", disc->Describe().c_str());
 
     const auto exe_file = disc->ReadFile(kExePath);
     bof3::PsxExe exe{};
-    if (!exe_file || !MapAddressSpace() || !bof3::LoadPsxExe(*exe_file, exe)) return 1;
-    std::printf("bof3: %s loaded at 0x%08X (%u bytes), entry 0x%08X\n", kExePath.data(), exe.t_addr, exe.t_size,
-                exe.pc0);
+    if (!exe_file || !MapAddressSpace() || !bof3::LoadPsxExe(*exe_file, exe)) {
+        return 1;
+    }
+    std::printf("bof3: %s loaded at 0x%08X (%u bytes), entry 0x%08X\n", kExePath.data(), exe.t_addr,
+                exe.t_size, exe.pc0);
 
     ReportMissingBodies(app.overlays, app.options.list_missing);
-    if (app.options.load_only || app.options.list_missing) return 0;
+    if (app.options.load_only || app.options.list_missing) {
+        return 0;
+    }
 
     app.overlays.Refresh();  // the executable's functions
-    if (!bof3::AttachDisc(*disc)) return 1;
+    if (!bof3::AttachDisc(*disc)) {
+        return 1;
+    }
     if (!bof3::InstallCallRedirect(app.overlays, Shutdown)) {
         std::fprintf(stderr, "bof3: cannot install the call redirect on this platform\n");
         return 1;

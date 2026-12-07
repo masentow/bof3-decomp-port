@@ -59,12 +59,17 @@ def resident_names(path: Path) -> dict[str, int]:
 
 
 def image_symbols(elf: Elf32) -> tuple[dict, dict]:
-    """(names defined in the image's sections -> (address, size, is_func), absolute globals -> address)."""
+    """(names defined in the image's sections -> (address, size, is_func),
+    absolute globals -> address)."""
     seen: dict[str, set] = {}
     defined: dict[str, tuple[int, int, bool]] = {}
     absolute: dict[str, int] = {}
     for s in elf.symbols:
-        if not IDENT.match(s.name) or COMPILER_LOCAL.match(s.name) or s.type in (STT_SECTION, STT_FILE):
+        if (
+            not IDENT.match(s.name)
+            or COMPILER_LOCAL.match(s.name)
+            or s.type in (STT_SECTION, STT_FILE)
+        ):
             continue
         if s.shndx == SHN_ABS:
             if s.bind != STB_LOCAL:
@@ -92,57 +97,41 @@ def function_hashes(elf: Elf32, defined: dict) -> dict[str, tuple[int, int]]:
             if sec.alloc and sec.exec and sec.addr <= addr < sec.addr + sec.size:
                 if size == 0:
                     later = [a for a in starts if a > addr]
-                    size = min(later[0] if later else sec.addr + sec.size, sec.addr + sec.size) - addr
-                blob = elf.section_bytes(sec)[addr - sec.addr: addr - sec.addr + size]
+                    size = (
+                        min(later[0] if later else sec.addr + sec.size, sec.addr + sec.size) - addr
+                    )
+                blob = elf.section_bytes(sec)[addr - sec.addr : addr - sec.addr + size]
                 out[name] = (size, fnv1a(blob))
                 break
     return out
 
 
 def object_symbols(path: Path) -> list:
-    return [s for s in Elf32(path).symbols if IDENT.match(s.name) and s.type not in (STT_SECTION, STT_FILE)]
+    return [
+        s
+        for s in Elf32(path).symbols
+        if IDENT.match(s.name) and s.type not in (STT_SECTION, STT_FILE)
+    ]
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--elf", type=Path, required=True)
-    ap.add_argument("--prefix", required=True)
-    ap.add_argument("--resident", type=Path, required=True, help="the resident images' address script")
-    ap.add_argument("--sdk", type=Path, help="SDK names, never renamed: PsyZ and the shim define them")
-    ap.add_argument("--objcopy", default="objcopy")
-    ap.add_argument("--ar", default="ar")
-    ap.add_argument("--out", type=Path, required=True, help="output path without extension")
-    ap.add_argument("objects", nargs="*", type=Path)
-    args = ap.parse_args()
-
-    elf = Elf32(args.elf)
-    defined, absolute = image_symbols(elf)
-    resident = resident_names(args.resident)
-    hashes = function_hashes(elf, defined)
-
-    sdk = set(args.sdk.read_text().split()) if args.sdk else set()
-
-    # An SDK function the image's own C defines (the logo carries libpress) is the image's
-    # private copy; PsyZ serves every other SDK name.
-    image_sdk = {s.name for obj in args.objects for s in object_symbols(obj)
-                 if s.shndx != 0 and s.bind != STB_LOCAL and s.name in sdk}
-
-    def own(name: str) -> bool:
-        if name in sdk:
-            return name in image_sdk
-        if name in defined:
-            return True
-        return name in absolute and resident.get(name) != absolute[name]
-
+def classify(objects, own, absolute, sdk, image_sdk):
+    """(renamed, native functions, native data, static functions, referenced) over the objects."""
     renamed: set[str] = set()
     native_funcs: set[str] = set()
     native_data: set[str] = set()
     local_funcs: set[str] = set()
     referenced: set[str] = set()
-    for obj in args.objects:
+    for obj in objects:
         for s in object_symbols(obj):
             # A name the objects define is the image's own whenever its ELF knows it.
-            if not (own(s.name) or (s.shndx != 0 and s.name in absolute and (s.name not in sdk or s.name in image_sdk))):
+            if not (
+                own(s.name)
+                or (
+                    s.shndx != 0
+                    and s.name in absolute
+                    and (s.name not in sdk or s.name in image_sdk)
+                )
+            ):
                 continue
             if s.shndx == 0:
                 referenced.add(s.name)
@@ -158,6 +147,52 @@ def main() -> None:
                 (native_funcs if s.type == STT_FUNC else native_data).add(s.name)
                 renamed.add(s.name)
 
+    return renamed, native_funcs, native_data, local_funcs, referenced
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--elf", type=Path, required=True)
+    ap.add_argument("--prefix", required=True)
+    ap.add_argument(
+        "--resident", type=Path, required=True, help="the resident images' address script"
+    )
+    ap.add_argument(
+        "--sdk", type=Path, help="SDK names, never renamed: PsyZ and the shim define them"
+    )
+    ap.add_argument("--objcopy", default="objcopy")
+    ap.add_argument("--ar", default="ar")
+    ap.add_argument("--out", type=Path, required=True, help="output path without extension")
+    ap.add_argument("objects", nargs="*", type=Path)
+    args = ap.parse_args()
+
+    elf = Elf32(args.elf)
+    defined, absolute = image_symbols(elf)
+    resident = resident_names(args.resident)
+    hashes = function_hashes(elf, defined)
+
+    sdk = set(args.sdk.read_text().split()) if args.sdk else set()
+
+    # An SDK function the image's own C defines (the logo carries libpress) is the image's
+    # private copy; PsyZ serves every other SDK name.
+    image_sdk = {
+        s.name
+        for obj in args.objects
+        for s in object_symbols(obj)
+        if s.shndx != 0 and s.bind != STB_LOCAL and s.name in sdk
+    }
+
+    def own(name: str) -> bool:
+        if name in sdk:
+            return name in image_sdk
+        if name in defined:
+            return True
+        return name in absolute and resident.get(name) != absolute[name]
+
+    renamed, native_funcs, native_data, local_funcs, referenced = classify(
+        args.objects, own, absolute, sdk, image_sdk
+    )
+
     args.out.parent.mkdir(parents=True, exist_ok=True)
     lib = args.out.with_suffix(".a")
     with tempfile.TemporaryDirectory(dir=args.out.parent) as tmp:
@@ -168,7 +203,9 @@ def main() -> None:
         outs = []
         for i, obj in enumerate(args.objects):
             out = tmpdir / f"{i:04d}_{obj.name}"
-            subprocess.run([args.objcopy, f"--redefine-syms={syms}", *glob, str(obj), str(out)], check=True)
+            subprocess.run(
+                [args.objcopy, f"--redefine-syms={syms}", *glob, str(obj), str(out)], check=True
+            )
             outs.append(str(out))
         if lib.exists():
             lib.unlink()
@@ -194,7 +231,9 @@ def main() -> None:
         size, h = hashes[name]
         entries.append([defined[name][0], size, h, args.prefix + name, name in native_funcs])
     image = args.elf.name.removesuffix(".elf").replace("+", "/")
-    args.out.with_suffix(".json").write_text(json.dumps({"image": image, "functions": entries}) + "\n")
+    args.out.with_suffix(".json").write_text(
+        json.dumps({"image": image, "functions": entries}) + "\n"
+    )
 
 
 if __name__ == "__main__":

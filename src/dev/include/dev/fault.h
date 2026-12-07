@@ -16,7 +16,7 @@ struct FaultRegisters {
 
 enum class FaultKind {
     kAccess,  // a read, write or execute the mapping does not allow; `address` is the target
-    kTrap,    // a trap opcode ran; `address` is the opcode's own address
+    kTrap,  // a trap opcode ran; `address` is the opcode's own address
 };
 
 // Returns true when it changed the registers so the program can resume.

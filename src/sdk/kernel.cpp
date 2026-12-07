@@ -28,10 +28,12 @@ long (*g_entry[kMaxThreads])();
 mco_coro* g_coro[kMaxThreads];
 bool g_open[kMaxThreads];
 int g_current;  // 0: the main thread
-int g_next;     // the thread a yielding coroutine asked for
+int g_next;  // the thread a yielding coroutine asked for
 
 void SwitchTo(int index) {
-    if (index == g_current) return;
+    if (index == g_current) {
+        return;
+    }
     if (g_current != 0) {
         g_next = index;
         mco_yield(mco_running());
@@ -55,7 +57,9 @@ void ThreadMain(mco_coro* co) {
 }
 
 bool CreateThread(int index) {
-    if (g_coro[index]) mco_destroy(g_coro[index]);  // closed, so suspended or dead
+    if (g_coro[index]) {
+        mco_destroy(g_coro[index]);  // closed, so suspended or dead
+    }
     g_coro[index] = nullptr;
     mco_desc desc = mco_desc_init(ThreadMain, kStackSize);
     desc.user_data = reinterpret_cast<void*>(static_cast<std::intptr_t>(index));
@@ -66,14 +70,23 @@ bool CreateThread(int index) {
 
 extern "C" {
 
-void EnterCriticalSection(void) { PS1_EnterCriticalSection(); }
-void ExitCriticalSection(void) { PS1_ExitCriticalSection(); }
+void EnterCriticalSection(void) {
+    PS1_EnterCriticalSection();
+}
+
+void ExitCriticalSection(void) {
+    PS1_ExitCriticalSection();
+}
 
 unsigned long OpenTh(long (*func)(), unsigned long /*sp*/, unsigned long /*gp*/) {
     for (int i = 1; i < kMaxThreads; ++i) {
-        if (g_open[i] || i == g_current) continue;
+        if (g_open[i] || i == g_current) {
+            continue;
+        }
         g_entry[i] = func;
-        if (!CreateThread(i)) break;
+        if (!CreateThread(i)) {
+            break;
+        }
         g_open[i] = true;
         return kThreadIdBase | static_cast<unsigned long>(i);
     }
@@ -83,21 +96,30 @@ unsigned long OpenTh(long (*func)(), unsigned long /*sp*/, unsigned long /*gp*/)
 
 int CloseTh(unsigned long thread) {
     unsigned index = thread & 0xFFFFu;
-    if (index == 0 || index >= kMaxThreads) return 0;
+    if (index == 0 || index >= kMaxThreads) {
+        return 0;
+    }
     g_open[index] = false;  // its coroutine is rebuilt by a later OpenTh, never while it runs
     return 1;
 }
 
 int ChangeTh(unsigned long thread) {
     unsigned index = thread & 0xFFFFu;
-    if (index >= kMaxThreads || (index != 0 && !g_open[index])) return 0;
+    if (index >= kMaxThreads || (index != 0 && !g_open[index])) {
+        return 0;
+    }
     SwitchTo(static_cast<int>(index));
     return 1;
 }
 
 // Area_SceneDraw moves the stack into the 1 KB scratchpad for a speed-up the host does not
 // need; the native stack stays.
-unsigned long GetSp(void) { return 0; }
-unsigned long SetSp(unsigned long) { return 0; }
+unsigned long GetSp(void) {
+    return 0;
+}
+
+unsigned long SetSp(unsigned long /*unused*/) {
+    return 0;
+}
 
 }  // extern "C"

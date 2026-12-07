@@ -12,9 +12,14 @@ namespace bof3::os {
 bool MapFixed(std::uint32_t address, std::uint32_t size, const char* what) {
     void* want = reinterpret_cast<void*>(static_cast<std::uintptr_t>(address));
     void* got = VirtualAlloc(want, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    if (got == want) return true;
-    std::fprintf(stderr, "bof3: cannot map %s at 0x%08X (error %lu)\n", what, address, GetLastError());
-    if (got) VirtualFree(got, 0, MEM_RELEASE);
+    if (got == want) {
+        return true;
+    }
+    std::fprintf(stderr, "bof3: cannot map %s at 0x%08X (error %lu)\n", what, address,
+                 GetLastError());
+    if (got) {
+        VirtualFree(got, 0, MEM_RELEASE);
+    }
     return false;
 }
 

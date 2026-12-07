@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -26,7 +25,9 @@ from unit_fixes import Fix, cast_view, included_files, read  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 TOML = ROOT / "cmake" / "unit_fixes.toml"
 ERROR = re.compile(r"^(?P<file>[^:]+):(?P<line>\d+):\d+: (?P<kind>error|note): (?P<msg>.*)$")
-NAMED = re.compile(r"(?:static declaration of|conflicting types for|conflicting type qualifiers for) ‘(\w+)’")
+NAMED = re.compile(
+    r"(?:static declaration of|conflicting types for|conflicting type qualifiers for) ‘(\w+)’"
+)
 IDENT = re.compile(r"[A-Za-z_]\w*")
 HEADER = """\
 # Port-side shims: how the port compiles decomp units that do not build as plain C. Written by
@@ -50,7 +51,7 @@ def errors(cmd: list[str], unit: str) -> list[tuple[str, int, str, list[tuple[st
 
 def definition(path: str, line: int, name: str) -> str | None:
     """The prototype of the function definition that starts at path:line."""
-    text = " ".join(Path(path).read_text(errors="replace").splitlines()[line - 1:line + 8])
+    text = " ".join(Path(path).read_text(errors="replace").splitlines()[line - 1 : line + 8])
     m = re.search(r"((?:static\s+)?[\w\s\*]*?\b" + name + r"\s*\([^)]*\))\s*[{;]", text)
     if not m:
         return None
@@ -67,8 +68,15 @@ def assigned_view(path: str, line: int, files: list[Path]) -> str | None:
     return None
 
 
-def learn(fix: Fix, file: str, line: int, msg: str, notes: list[tuple[str, str]], files: list[Path],
-          search: list[Path]) -> bool:
+def learn(
+    fix: Fix,
+    file: str,
+    line: int,
+    msg: str,
+    notes: list[tuple[str, str]],
+    files: list[Path],
+    search: list[Path],
+) -> bool:
     """Adds the shim that answers one error; whether it added one."""
     if msg.startswith("lvalue required"):
         name = assigned_view(file, line, files)
@@ -145,11 +153,13 @@ def main() -> None:
     dropped = [str(decomp / line) for line in (gen / "dropped_units.txt").read_text().split()]
     base = probe["cc"] + probe["flags"]
     with ThreadPoolExecutor(6) as pool:
-        results = list(pool.map(lambda f: derive(units[f], base, gen / "unit_fixes", existing.get(f)), dropped))
+        results = list(
+            pool.map(lambda f: derive(units[f], base, gen / "unit_fixes", existing.get(f)), dropped)
+        )
 
     fixes = {f: fx for f, fx in existing.items()}
     unfixed = []
-    for f, (fix, why) in zip(dropped, results):
+    for f, (fix, why) in zip(dropped, results, strict=False):
         if fix:
             fixes[f] = fix
         else:
@@ -161,9 +171,11 @@ def main() -> None:
     for fx in fixes.values():
         for kind in fx.kinds():
             counts[kind] = counts.get(kind, 0) + len(getattr(fx, kind))
-    print(f"shim_units: {len(dropped) - len(unfixed)} of {len(dropped)} dropped units build with a shim; "
-          f"{len(fixes)} entries ({', '.join(f'{k} {v}' for k, v in sorted(counts.items()))}); "
-          f"{len(unfixed)} left in {gen / 'unfixed.tsv'}")
+    print(
+        f"shim_units: {len(dropped) - len(unfixed)} of {len(dropped)} dropped units build with a shim; "
+        f"{len(fixes)} entries ({', '.join(f'{k} {v}' for k, v in sorted(counts.items()))}); "
+        f"{len(unfixed)} left in {gen / 'unfixed.tsv'}"
+    )
 
 
 if __name__ == "__main__":

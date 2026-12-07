@@ -4,6 +4,7 @@
 Paths, LBAs, sizes and SHA-1s only: enough to serve an extracted disc tree by LBA and to
 recognise the US release on start. No game bytes.
 """
+
 import argparse
 import tomllib
 from pathlib import Path

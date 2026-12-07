@@ -52,10 +52,10 @@ class Elf32:
         shentsize, shnum, shstrndx = struct.unpack_from("<HHH", d, 0x2E)
         raw = [struct.unpack_from("<IIIIIIIIII", d, shoff + i * shentsize) for i in range(shnum)]
         strtab = raw[shstrndx]
-        names = d[strtab[4]: strtab[4] + strtab[5]]
+        names = d[strtab[4] : strtab[4] + strtab[5]]
 
         def cstr(blob: bytes, off: int) -> str:
-            return blob[off: blob.index(b"\0", off)].decode()
+            return blob[off : blob.index(b"\0", off)].decode()
 
         self.sections = [Section(cstr(names, r[0]), r[1], r[2], r[3], r[4], r[5]) for r in raw]
         self.symbols: list[Symbol] = []
@@ -63,22 +63,26 @@ class Elf32:
             if r[1] != SHT_SYMTAB:
                 continue
             link = raw[r[6]]
-            sstr = d[link[4]: link[4] + link[5]]
+            sstr = d[link[4] : link[4] + link[5]]
             for i in range(r[5] // 16):
-                name, value, size, info, _other, shndx = struct.unpack_from("<IIIBBH", d, r[4] + i * 16)
+                name, value, size, info, _other, shndx = struct.unpack_from(
+                    "<IIIBBH", d, r[4] + i * 16
+                )
                 if name:
-                    self.symbols.append(Symbol(cstr(sstr, name), value, size, info & 0xF, info >> 4, shndx))
+                    self.symbols.append(
+                        Symbol(cstr(sstr, name), value, size, info & 0xF, info >> 4, shndx)
+                    )
 
     def section_bytes(self, sec: Section) -> bytes:
         if sec.type == SHT_NOBITS:
             return bytes(sec.size)
-        return self.data[sec.offset: sec.offset + sec.size]
+        return self.data[sec.offset : sec.offset + sec.size]
 
     def functions(self) -> list[Symbol]:
         """Defined functions: STT_FUNC symbols in an executable section."""
         out = []
         for s in self.symbols:
-            if s.type == STT_FUNC and s.shndx not in (0, SHN_ABS) and s.shndx < len(self.sections):
-                if self.sections[s.shndx].exec:
-                    out.append(s)
+            in_section = s.shndx not in (0, SHN_ABS) and s.shndx < len(self.sections)
+            if s.type == STT_FUNC and in_section and self.sections[s.shndx].exec:
+                out.append(s)
         return out
