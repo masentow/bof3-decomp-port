@@ -17,7 +17,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           sudo apt-get update
-          sudo apt-get install -y gcc-multilib g++-multilib ninja-build libssl-dev:i386
+          sudo apt-get install -y gcc-multilib g++-multilib ninja-build
       - uses: astral-sh/setup-uv@v6
       - name: make check (no decomp, no game data)
         run: make check BOF3_DECOMP_DIR=/nonexistent
@@ -35,7 +35,7 @@ jobs:
         with:
           msystem: MINGW32
           install: >-
-            git mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-ninja mingw-w64-i686-openssl
+            git mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-ninja
       - name: Fetch toml++
         run: git submodule update --init third_party/tomlplusplus
       - name: Build the port core (x86, large-address-aware)

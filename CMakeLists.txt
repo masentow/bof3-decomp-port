@@ -18,8 +18,6 @@ set(BOF3_DECOMP_DIR
 )
 get_filename_component(BOF3_DECOMP_DIR "${BOF3_DECOMP_DIR}" ABSOLUTE)
 
-find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
-
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -59,7 +57,7 @@ target_include_directories(
 )
 
 # disc: the game's disc from a CUE/BIN image or extracted files, and its identity check. No
-# SDL, no PsyZ, no OS headers; unit-tested.
+# SDL, no PsyZ, no OS headers, no third-party code; unit-tested.
 add_library(
     bof3_disc
     STATIC
@@ -67,9 +65,9 @@ add_library(
     src/disc/disc_path.cpp
     src/disc/disc_source.cpp
     src/disc/extracted_tree.cpp
+    src/disc/sha1.cpp
 )
 target_include_directories(bof3_disc PUBLIC src/disc/include)
-target_link_libraries(bof3_disc PUBLIC OpenSSL::Crypto)
 
 # dev: diagnostics behind the fault and trap hook (an unserved call named, the fallback
 # install, low-pointer reads); later the bridge interpreter and lockstep.

@@ -2,7 +2,7 @@
 // and checking it is the release the port is built for.
 #include "disc/disc_source.h"
 
-#include <openssl/sha.h>
+#include "sha1.h"
 
 #include <algorithm>
 #include <array>
@@ -90,12 +90,9 @@ std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> ca
 }
 
 std::string Sha1Hex(std::span<const std::uint8_t> data) {
-    std::array<unsigned char, SHA_DIGEST_LENGTH> digest{};
-    SHA1(data.data(), data.size(), digest.data());
-
     std::string hex;
-    hex.reserve(2 * SHA_DIGEST_LENGTH);
-    for (const unsigned char byte : digest) {
+    hex.reserve(2 * disc::kSha1Size);
+    for (const std::uint8_t byte : disc::Sha1(data)) {
         hex += std::format("{:02x}", byte);
     }
     return hex;

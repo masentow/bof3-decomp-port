@@ -10,8 +10,6 @@ for tool in cmake ninja python3 git objcopy uvx; do
 done
 if echo 'int main(void){return 0;}' | cc -m32 -x c - -o /dev/null 2>/dev/null; then ok "32-bit C compiler (cc -m32)"
 else missing "32-bit C compiler" "install multilib GCC (gcc-multilib, lib32-gcc-libs)"; fi
-if [ -e /usr/lib32/libcrypto.so ] || [ -e /usr/lib/i386-linux-gnu/libcrypto.so ]; then ok "32-bit OpenSSL"
-else missing "32-bit OpenSSL" "install lib32-openssl or libssl-dev:i386"; fi
 if command -v cargo >/dev/null; then ok "cargo (the slice's reference frames)"
 else printf '  optional cargo: the slice compares against the interpreter only when it is there\n'; fi
 echo "Sources:"

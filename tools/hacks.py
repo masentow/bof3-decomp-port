@@ -229,9 +229,9 @@ FIXED_ROWS = [
     Row(
         "environment",
         "3",
-        "i686 multilib toolchain with 32-bit OpenSSL; uv for the pinned formatters; a decomp "
+        "i686 multilib toolchain; uv for the pinned formatters; a decomp "
         "checkout built at the same commit (its `build/meson` ELFs)",
-        "`make doctor` checks them; static OpenSSL drops the 32-bit library",
+        "`make doctor` checks them",
     ),
 ]
 

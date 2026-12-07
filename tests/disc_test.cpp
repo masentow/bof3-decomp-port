@@ -157,6 +157,11 @@ void CheckIdentityOfTree() {
         IdentityFile{"SYSTEM.CNF", size, "0000000000000000000000000000000000000000"}};
     CHECK(CheckIdentity(*disc, {"SLUS-00422", "NTSC-U", wrong}).has_value());
     CHECK(Sha1Hex({}) == "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+    CHECK(Sha1Hex(Bytes("abc")) == "a9993e364706816aba3e25717850c26c9cd0d89d");
+    const std::string two_blocks = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    CHECK(Sha1Hex(Bytes(two_blocks)) == "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
+    CHECK(Sha1Hex(std::vector<std::uint8_t>(1000000, 'a')) ==
+          "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
     fs::remove_all(root);
 }
 

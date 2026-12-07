@@ -45,9 +45,9 @@ make doctor    # what is missing
 BOF3_DISC=game.cue BOF3_TREE=extracted/ make slice   # run the game from source and check it
 ```
 
-Linux needs a 32-bit toolchain (`gcc -m32`, 32-bit OpenSSL and the X11 or Wayland, Vulkan and ALSA
-or PipeWire development libraries), CMake 3.21 or newer, Ninja, Python 3.11 or newer and `uv` (for
-the pinned formatters).
+Linux needs a 32-bit toolchain (`gcc -m32` and the X11 or Wayland, Vulkan and ALSA or PipeWire
+development libraries), CMake 3.21 or newer, Ninja, Python 3.11 or newer and `uv` (for the pinned
+formatters).
 
 ## Operating systems
 
