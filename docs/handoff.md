@@ -124,12 +124,8 @@ writes to program windows outside the copy path.
 Unverified: the COFF path of `tools/static_data.py` and the Windows single-step path (CI builds no
 game; a MinGW game build under wine is the check).
 
-Divergence suspects from the PsyZ overlap check (`briefs/port-psyz-overlap.md`), port-side fixes
-only: our `DrawOTag` feeds PsyZ word by word and PsyZ drops words once its 0x4000-word queue is full
-(measure the peak per frame, split or flush first); PsyZ's `ClearImage` runs at once while our
-queued words wait; our `SetDefDrawEnv` sets dfe 0 (PsyQ: h \<= 256 on NTSC); `MulMatrix2` and
-`ApplyMatrixSV` lack IR saturation and FLAG (go through PsyZ's MVMVA); GTE OFX/OFY fractions are
-dropped.
+PsyZ overlap suspects: checked, results in `status.md` ("PsyZ overlap suspects"). GTE OFX/OFY
+fractions stay a PsyZ change.
 
 Then the route (`--input` scripts, `make diff` per divergence). Research items from the coordinator
 for the route: a UBSan/ASan build of the game over the soak first, the pointer-width audit, exact
