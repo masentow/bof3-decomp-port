@@ -85,7 +85,16 @@ endforeach()
 
 if(NOT WIN32) # the tests fork to watch the trap end a process
     enable_testing()
-    add_executable(bof3_core_tests tests/core_tests.cpp)
+    add_executable(
+        bof3_core_tests
+        tests/disc_test.cpp
+        tests/images.cpp
+        tests/main.cpp
+        tests/options_test.cpp
+        tests/program_images_test.cpp
+        tests/psx_exe_test.cpp
+        tests/static_handlers_test.cpp
+    )
     target_link_libraries(bof3_core_tests PRIVATE bof3_core bof3_dev bof3_os)
     target_compile_options(bof3_core_tests PRIVATE ${BOF3_WARNINGS})
     target_link_options(bof3_core_tests PRIVATE -no-pie)
