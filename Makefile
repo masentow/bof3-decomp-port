@@ -5,7 +5,7 @@ BUILD_DIR ?= build/i686
 BOF3_DECOMP_DIR ?= $(abspath ../bof3/decomp)
 JOBS ?= 6
 
-CPP_SOURCES = $(shell git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'cmake/*.h' | grep -v '^src/sdk/psyq37/')
+CPP_SOURCES = $(shell git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h' 'cmake/*.h' | grep -v '^src/sdk/psyq37/')
 CMAKE_SOURCES = CMakeLists.txt cmake/game.cmake
 PY_SOURCES = tools
 MD_SOURCES = README.md docs/*.md
@@ -15,7 +15,7 @@ RUFF = uvx --quiet ruff@0.8.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build run test check slice format missing shims survey doctor clean
+.PHONY: help setup build run test check slice format lint missing shims survey doctor clean
 
 help: ## List the verbs.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -36,8 +36,10 @@ run: build ## Run the game: DISC=<.cue or extracted folder> (else beside bof3, t
 test: build ## Run the tests that need no game data.
 	ctest --test-dir $(BUILD_DIR) --output-on-failure
 
-check: ## The gate: format and lint, build, tests, and the slice when BOF3_DISC is set.
+check: ## The gate: format, build, lint, tests, and the slice when BOF3_DISC is set.
 	$(MAKE) format CHECK=1
+	$(MAKE) build
+	$(MAKE) lint
 	$(MAKE) test
 	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/bof3 ]; then $(MAKE) slice; \
 	else echo "check: slice skipped (needs a built game and BOF3_DISC=<your .cue>)"; fi
@@ -59,6 +61,9 @@ else
 	$(RUFF) check --fix $(PY_SOURCES)
 	$(MDFORMAT) --wrap 100 $(MD_SOURCES)
 endif
+
+lint: $(BUILD_DIR)/build.ninja ## Run clang-tidy over the port's sources (needs a configured build).
+	python3 tools/lint.py --build $(BUILD_DIR) --jobs $(JOBS)
 
 missing: build ## List the game functions with no native body yet (needs DISC or a found disc).
 	$(BUILD_DIR)/bof3 --list-missing $(if $(DISC),--disc "$(DISC)")
