@@ -2,6 +2,7 @@
 // space, loads the executable, then runs the game's own startup (stup2's BSS clear, SYS_Main)
 // natively.
 #include "core/address_space.h"
+#include "core/disc_source.h"
 #include "core/options.h"
 #include "core/overlay_registry.h"
 #include "core/psx_exe.h"
@@ -24,6 +25,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 extern "C" {
 void stup2(void);  // the decomp's model of the PsyQ startup: clears the executable's BSS
@@ -46,22 +48,24 @@ std::filesystem::path ExecutableDir() {
 // `portable.txt` marker there.
 std::filesystem::path SettingsDir() {
     std::error_code ec;
-    const std::filesystem::path exe_dir = ExecutableDir();
+    std::filesystem::path exe_dir = ExecutableDir();
     if (!exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec)) {
         return exe_dir;
     }
+
     std::unique_ptr<char, decltype(&SDL_free)> pref(SDL_GetPrefPath("", "bof3-port"), SDL_free);
     return pref ? std::filesystem::path(pref.get()) : std::filesystem::path{};
 }
 
 // Maps RAM and the scratchpad. False when an address range is taken; the reason is logged.
 bool MapAddressSpace() {
-    constexpr std::uint32_t kPage = 0x1000u;  // the 1 KB scratchpad's page is mapped whole
+    constexpr std::uint32_t kPage = 0x1000U;  // the 1 KB scratchpad's page is mapped whole
     return bof3::os::MapFixed(bof3::kRamBase, bof3::kRamSize, "main RAM") &&
            bof3::os::MapFixed(bof3::kScratchpadBase & ~(kPage - 1), kPage, "the scratchpad");
 }
 
-int FirstRun(const std::filesystem::path& settings_dir) {
+// The first-run message when no candidate holds the disc.
+void FirstRun(const std::filesystem::path& settings_dir) {
     std::fprintf(stderr,
                  "bof3: the game disc was not found.\n"
                  "  This port runs your own copy of Breath of Fire III (USA, %s), either:\n"
@@ -72,7 +76,6 @@ int FirstRun(const std::filesystem::path& settings_dir) {
                  "  To remember it, write  disc = \"/path/to/it\"  in %s\n",
                  bof3::generated::kDiscIdentity.serial,
                  (settings_dir / kSettingsFile).string().c_str());
-    return 2;
 }
 
 // The port's state beside the game's own memory.
@@ -92,18 +95,24 @@ void Shutdown() {
     std::fflush(nullptr);
 }
 
-void DumpVram() {
-    int w = 0, h = 0;
-    unsigned char* rgb = Psyz_VideoAllocVramDump(&w, &h);
-    std::FILE* out = rgb ? std::fopen(g_app->options.dump_path.c_str(), "wb") : nullptr;
+// Writes VRAM as a binary PPM to --dump-path and ends the process (--dump-vram).
+[[noreturn]] void DumpVram() {
+    constexpr std::size_t kBytesPerPixel = 3;
+    int width = 0;
+    int height = 0;
+    unsigned char* rgb = Psyz_VideoAllocVramDump(&width, &height);
+    const char* path = g_app->options.dump_path.c_str();
+    std::FILE* out = rgb ? std::fopen(path, "wb") : nullptr;
     if (out) {
-        std::fprintf(out, "P6\n%d %d\n255\n", w, h);
-        std::fwrite(rgb, 3, static_cast<std::size_t>(w) * h, out);
+        const auto pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+        std::fprintf(out, "P6\n%d %d\n255\n", width, height);
+        std::fwrite(rgb, kBytesPerPixel, pixels, out);
         std::fclose(out);
-        std::printf("bof3: VRAM %dx%d written to %s\n", w, h, g_app->options.dump_path.c_str());
+        std::printf("bof3: VRAM %dx%d written to %s\n", width, height, path);
     } else {
         std::fprintf(stderr, "bof3: VRAM dump failed\n");
     }
+
     std::free(rgb);
     Shutdown();
     std::_Exit(out ? 0 : 1);
@@ -114,16 +123,24 @@ void DumpVram() {
 void OnVSync() {
     bof3::DeliverCdSectors();
     g_app->overlays.Refresh();
-    if (g_app->options.dump_after > 0 && --g_app->options.dump_after == 0) {
+
+    long& frames_left = g_app->options.dump_after;
+    if (frames_left <= 0) {
+        return;
+    }
+    --frames_left;
+    if (frames_left == 0) {
         DumpVram();
     }
 }
 
+// How many game functions still lack a native body, and with `list` their names.
 void ReportMissingBodies(const bof3::OverlayRegistry& overlays, bool list) {
     const auto missing = overlays.MissingBodies();
     if (missing.empty()) {
         return;
     }
+
     std::size_t total = 0;
     for (const bof3::ProgramImage& image : bof3::generated::kProgramImages) {
         total += image.functions.size();
@@ -137,50 +154,76 @@ void ReportMissingBodies(const bof3::OverlayRegistry& overlays, bool list) {
     }
 }
 
+// The user's disc, found and checked against the release; null after explaining why not.
+std::unique_ptr<bof3::DiscSource> OpenDisc(const App& app,
+                                           const std::filesystem::path& settings_dir) {
+    const bof3::Settings settings =
+        bof3::ReadSettings(settings_dir.empty() ? settings_dir : settings_dir / kSettingsFile);
+    std::error_code ec;
+    const auto candidates = bof3::DiscCandidates(app.options, settings, ExecutableDir(),
+                                                 std::filesystem::current_path(ec));
+    auto disc = bof3::LocateDisc(candidates, bof3::generated::kDiscLayout);
+    if (!disc) {
+        FirstRun(settings_dir);
+        return nullptr;
+    }
+
+    if (const auto wrong = bof3::CheckIdentity(*disc, bof3::generated::kDiscIdentity)) {
+        std::fprintf(stderr, "bof3: %s is not the expected disc: %s\n", disc->Describe().c_str(),
+                     wrong->c_str());
+        return nullptr;
+    }
+    std::printf("bof3: %s\n", disc->Describe().c_str());
+    return disc;
+}
+
+// Maps the address space and loads the executable from the disc.
+bool LoadExecutable(bof3::DiscSource& disc) {
+    const auto file = disc.ReadFile(kExePath);
+    bof3::PsxExe exe{};
+    if (!file || !MapAddressSpace() || !bof3::LoadPsxExe(*file, exe)) {
+        return false;
+    }
+    std::printf("bof3: %s loaded at 0x%08X (%u bytes), entry 0x%08X\n",
+                std::string(kExePath).c_str(), exe.t_addr, exe.t_size, exe.pc0);
+    return true;
+}
+
+// Installs the executable's thunks, the CD layer, the diagnostics and the VSync hook.
+bool PrepareToRun(App& app, bof3::DiscSource& disc) {
+    app.overlays.Refresh();
+    if (!bof3::AttachDisc(disc)) {
+        return false;
+    }
+    if (!bof3::InstallCallRedirect(app.overlays, Shutdown)) {
+        std::fprintf(stderr, "bof3: cannot install the call redirect on this platform\n");
+        return false;
+    }
+    Psyz_SetVSyncCb(OnVSync);
+    return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     static App app{bof3::ParseOptions(argc, argv)};
     g_app = &app;
-    const std::filesystem::path settings_dir = SettingsDir();
-    const bof3::Settings settings =
-        bof3::ReadSettings(settings_dir.empty() ? settings_dir : settings_dir / kSettingsFile);
-    std::error_code ec;
-    const auto disc = bof3::LocateDisc(bof3::DiscCandidates(app.options, settings, ExecutableDir(),
-                                                            std::filesystem::current_path(ec)),
-                                       bof3::generated::kDiscLayout);
+
+    const auto disc = OpenDisc(app, SettingsDir());
     if (!disc) {
-        return FirstRun(settings_dir);
-    }
-    if (const auto wrong = bof3::CheckIdentity(*disc, bof3::generated::kDiscIdentity)) {
-        std::fprintf(stderr, "bof3: %s is not the expected disc: %s\n", disc->Describe().c_str(),
-                     wrong->c_str());
         return 2;
     }
-    std::printf("bof3: %s\n", disc->Describe().c_str());
-
-    const auto exe_file = disc->ReadFile(kExePath);
-    bof3::PsxExe exe{};
-    if (!exe_file || !MapAddressSpace() || !bof3::LoadPsxExe(*exe_file, exe)) {
+    if (!LoadExecutable(*disc)) {
         return 1;
     }
-    std::printf("bof3: %s loaded at 0x%08X (%u bytes), entry 0x%08X\n", kExePath.data(), exe.t_addr,
-                exe.t_size, exe.pc0);
 
     ReportMissingBodies(app.overlays, app.options.list_missing);
     if (app.options.load_only || app.options.list_missing) {
         return 0;
     }
-
-    app.overlays.Refresh();  // the executable's functions
-    if (!bof3::AttachDisc(*disc)) {
+    if (!PrepareToRun(app, *disc)) {
         return 1;
     }
-    if (!bof3::InstallCallRedirect(app.overlays, Shutdown)) {
-        std::fprintf(stderr, "bof3: cannot install the call redirect on this platform\n");
-        return 1;
-    }
-    Psyz_SetVSyncCb(OnVSync);
 
     stup2();
     bof3::SeedKernelRam();

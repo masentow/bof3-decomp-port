@@ -7,8 +7,8 @@
 
 extern "C" {
 // PsyZ's libsnd internals (PsyQ decomp, libsnd_private.h).
-void _SsSndPause(short access, short seq);
-void _SsSndReplay(short access, short seq);
+void _SsSndPause(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
+void _SsSndReplay(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 }
 
 namespace {
@@ -65,7 +65,7 @@ void ReportStubs() {
 extern "C" {
 
 // PsyQ's __main runs C++ static constructors; the game has none.
-void __main(void) {}
+void __main(void) {}  // NOLINT(bugprone-reserved-identifier): the name the game calls
 
 // SYS_StartLogo runs the logo player executable (LOGO/*.EXE) through Exec; until the logo
 // builds, the port skips it and returns as Exec does when the program ends.
