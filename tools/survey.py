@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reports on the decomp from the port's side: `fixes` writes DECOMP-FIXES.md, `vram` lists the
-game's VRAM reads and copies, `bounds` lists accesses past an array's declared size.
+game's VRAM reads and copies, `hazards` lists where modern optimisers meet 1997 code.
 
 The list holds what only the decomp can change: units the port cannot build even with a
 port-side shim (the build's gen/unfixed.tsv, from tools/shim_units.py), the port-side shims by
@@ -8,11 +8,12 @@ kind (each deletable once the decomp has one clean form) and the seams the port 
 
     tools/survey.py fixes --build build/i686 --out build/survey/DECOMP-FIXES.md
     tools/survey.py vram --decomp ../bof3/decomp
-    tools/survey.py bounds --build build/i686
+    tools/survey.py hazards --build build/i686
 
-`bounds` is the scan for the attract-scene crash's class: retail code indexes past a size the
-decomp declares, and GCC may optimise on that. The port builds with
--fno-aggressive-loop-optimizations; each site listed is a declaration the decomp can widen.
+`hazards` compiles every game unit with the warnings that find each class: indexes past a
+declared size (the attract crash), value-returning functions that fall off their end and void
+functions called for their value (the area-24 hang), shifts by the width or more, and
+uninitialised reads.
 """
 
 from __future__ import annotations
@@ -153,35 +154,157 @@ def vram(decomp: Path) -> None:
             print(f"  {where}")
 
 
-BOUNDS = re.compile(r"^(\S+?):(\d+):\d+: warning: (.*) \[-Warray-bounds")
+# Where 1997 code meets a modern optimiser: each warning class and the switch or patch that
+# answers it (docs/status.md, the hack table).
+HAZARDS = {
+    "array-bounds": "-Warray-bounds=1",  # -fno-aggressive-loop-optimizations
+    "return-type": "-Wreturn-type",  # a value-returning function that falls off its end
+    "cast-function-type": "-Wcast-function-type",  # a void function called for its value
+    "shift-count-overflow": "-Wshift-count-overflow",
+    "shift-count-negative": "-Wshift-count-negative",
+    "uninitialized": "-Wuninitialized",
+    "maybe-uninitialized": "-Wmaybe-uninitialized",
+}
+WARNING = re.compile(r"^(\S+?):(\d+):\d+: warning: (.*) \[-W([a-z-]+)(?:=\d?)?\]")
+NOTE_OBJECT = re.compile(r"note: (?:while referencing|at offset .* into object) ‘([^’]+)’")
+SUBSCRIPT = re.compile(
+    r"array subscript (?:\[?(-?\d+)(?:, (-?\d+)\])?|‘[^’]*’) is .* of ‘[^’]*\[(\d+)\]’"
+)
 
 
-def bounds_warnings(entry: dict) -> list[str]:
-    """One game unit compiled with its own flags plus the warnings that find the class."""
+def unit_warnings(entry: dict) -> list[str]:
+    """One game unit compiled with its own flags plus every hazard warning."""
     argv = shlex.split(entry["command"])
     out = argv.index("-o")
     del argv[out : out + 2]
     argv = [a for a in argv if a not in ("-w", "-c")]
-    argv += ["-S", "-o", "/dev/null", "-Warray-bounds=1"]
+    argv += ["-S", "-o", "/dev/null", *HAZARDS.values()]
     result = subprocess.run(argv, cwd=entry["directory"], capture_output=True, text=True)
     return result.stderr.splitlines()
 
 
-def bounds(build: Path, jobs: int) -> None:
+def hazards(build: Path, jobs: int, out: Path) -> None:
+    """Writes out/<class>.txt per class and out/BOUNDS.tsv (file, line, array, declared size,
+    largest index read); prints the counts."""
     commands = json.loads((build / "compile_commands.json").read_text())
-    units = [
-        c for c in commands if "/src/" in c["file"] and "/bof3-decomp-port/src/" not in c["file"]
-    ]
-    sites: set[tuple[str, int, str]] = set()
+    decomp = Path(json.loads((build / "gen" / "probe.json").read_text())["decomp"])
+    patched = build / "gen" / "patched"
+    units = [c for c in commands if c["file"].startswith((str(decomp), str(patched)))]
+
+    def relative(path: str) -> str:
+        for root in (patched, decomp):
+            if path.startswith(f"{root}/"):
+                return path[len(str(root)) + 1 :]
+        return path
+
+    sites: dict[str, set[str]] = {kind: set() for kind in HAZARDS}
+    bounds: dict[tuple[str, int, str], tuple[int, int]] = {}
     with ThreadPoolExecutor(jobs) as pool:
-        for lines in pool.map(bounds_warnings, units):
+        for lines in pool.map(unit_warnings, units):
+            for i, line in enumerate(lines):
+                match = WARNING.match(line)
+                if not match or match.group(4) not in sites:
+                    continue
+                path, number, message, kind = match.groups()
+                path = relative(path)
+                sites[kind].add(f"{path}:{number}: {message}")
+                subscript = SUBSCRIPT.search(message)
+                if kind != "array-bounds" or not subscript:
+                    continue
+                notes = (NOTE_OBJECT.search(n) for n in lines[i + 1 : i + 8])
+                name = next((n.group(1) for n in notes if n), "?")
+                index = int(subscript.group(2) or subscript.group(1) or -1)
+                key = (path, int(number), name)
+                size = int(subscript.group(3))
+                bounds[key] = (size, max(index, bounds.get(key, (size, index))[1]))
+
+    out.mkdir(parents=True, exist_ok=True)
+    for kind, found in sites.items():
+        (out / f"{kind}.txt").write_text("".join(f"{s}\n" for s in sorted(found)))
+        print(f"{kind}: {len(found)} sites in {len({s.split(':')[0] for s in found})} files")
+    rows = ["file\tline\tarray\tdeclared size\tmax index read"]
+    rows += [f"{p}\t{n}\t{a}\t{d}\t{m}" for (p, n, a), (d, m) in sorted(bounds.items())]
+    (out / "BOUNDS.tsv").write_text("\n".join(rows) + "\n")
+
+
+ERROR_CLASSES = [
+    ("record size or offset assert", re.compile(r"size of array ‘static_assertion_")),
+    ("member missing or renamed", re.compile(r"has no member named")),
+    ("implicit declaration", re.compile(r"implicit declaration")),
+    ("name missing", re.compile(r"undeclared|unknown type name")),
+    ("prototype differs", re.compile(r"conflicting types|too (many|few) arguments")),
+    ("bool is a keyword", re.compile(r"‘(bool|true|false)’|two or more data types")),
+    ("type differs", re.compile(r"incompatible|invalid operands|subscripted value|lvalue")),
+    ("redefinition", re.compile(r"redefinition|redeclared")),
+]
+ASSERT_NAME = re.compile(r"static_assertion_(\w+?)(?:_offset_(\w+))?’")
+
+
+def count_errors(build: Path, jobs: int, rewrite) -> None:
+    """Compiles every game unit with `rewrite` applied to its argv; prints failing units, errors
+    by class (distinct sites, a few examples) and records whose size assert fails."""
+    commands = json.loads((build / "compile_commands.json").read_text())
+    decomp = Path(json.loads((build / "gen" / "probe.json").read_text())["decomp"])
+    units = [c for c in commands if c["file"].startswith(str(decomp))]
+
+    def errors(entry: dict) -> list[str]:
+        argv = [a for a in shlex.split(entry["command"]) if a not in ("-w", "-c")]
+        out = argv.index("-o")
+        del argv[out : out + 2]
+        argv = rewrite(argv) + ["-fsyntax-only", "-fmax-errors=200"]
+        result = subprocess.run(argv, cwd=entry["directory"], capture_output=True)
+        stderr = result.stderr.decode(errors="replace")
+        return [line for line in stderr.splitlines() if ": error: " in line]
+
+    classes: dict[str, set[str]] = {name: set() for name, _ in ERROR_CLASSES}
+    classes["other"] = set()
+    failing = 0
+    records: set[str] = set()
+    with ThreadPoolExecutor(jobs) as pool:
+        for lines in pool.map(errors, units):
+            failing += bool(lines)
             for line in lines:
-                match = BOUNDS.match(line)
-                if match:
-                    sites.add((match.group(1), int(match.group(2)), match.group(3)))
-    for path, line, message in sorted(sites):
-        print(f"{path}:{line}: {message}")
-    print(f"bounds: {len(sites)} sites in {len({s[0] for s in sites})} files")
+                site, message = line.split(": error: ", 1)
+                kind = next((n for n, r in ERROR_CLASSES if r.search(line)), "other")
+                classes[kind].add(f"{site.rsplit(':', 1)[0]}: {message}")
+                if kind == "record size or offset assert" and (m := ASSERT_NAME.search(line)):
+                    records.add(m.group(1) + (f".{m.group(2)}" if m.group(2) else ""))
+    print(f"{failing} of {len(units)} units fail")
+    for kind, sites in classes.items():
+        print(f"  {kind}: {len(sites)} distinct sites")
+        for site in sorted(sites)[:5]:
+            print(f"    {site[:220]}")
+    if records:
+        print(
+            f"  records whose size or offset moves ({len(records)}): {', '.join(sorted(records))}"
+        )
+
+
+def psyz_headers(build: Path, jobs: int, psyz: Path) -> None:
+    """Every game unit against PsyZ's SDK headers in place of PsyQ 3.7's."""
+    decomp = Path(json.loads((build / "gen" / "probe.json").read_text())["decomp"])
+    dropped = (str(decomp / "include" / "psyq"), str(ROOT / "src" / "sdk" / "psyq37"))
+
+    # Two collisions measured apart from the rest: the decomp includes "psyq/libgte.h" by path,
+    # and PsyZ's psyz/assert.h redefines the decomp's STATIC_ASSERT.
+    shadow = (build / "survey" / "psyz-shadow").resolve()
+    (shadow / "psyq").mkdir(parents=True, exist_ok=True)
+    (shadow / "psyz").mkdir(parents=True, exist_ok=True)
+    (shadow / "psyq" / "libgte.h").write_text("#include <libgte.h>\n")
+    (shadow / "psyz" / "assert.h").write_text("/* the decomp's STATIC_ASSERT stays */\n")
+
+    def rewrite(argv: list[str]) -> list[str]:
+        argv = [a for a in argv if not (a.startswith("-I") and a[2:] in dropped)]
+        return [argv[0], f"-I{shadow}", f"-I{psyz}", "-D__psyz", *argv[1:]]
+
+    count_errors(build, jobs, rewrite)
+
+
+def dialect(build: Path, jobs: int, std: str) -> None:
+    """Every game unit under `-std=STD` in place of gnu89."""
+    count_errors(
+        build, jobs, lambda argv: [f"-std={std}" if a.startswith("-std=") else a for a in argv]
+    )
 
 
 def main() -> None:
@@ -192,14 +315,27 @@ def main() -> None:
     f.add_argument("--out", type=Path, required=True)
     v = sub.add_parser("vram", help="list the game's VRAM reads and copies")
     v.add_argument("--decomp", type=Path, required=True)
-    b = sub.add_parser("bounds", help="list accesses past an array's declared size")
-    b.add_argument("--build", type=Path, required=True)
-    b.add_argument("--jobs", type=int, default=6)
+    h = sub.add_parser("hazards", help="list each class of modern-optimiser hazard")
+    h.add_argument("--build", type=Path, required=True)
+    h.add_argument("--jobs", type=int, default=6)
+    h.add_argument("--out", type=Path, default=Path("build/survey/hazards"))
+    z = sub.add_parser("psyz-headers", help="count what compiling against PsyZ's headers breaks")
+    z.add_argument("--build", type=Path, required=True)
+    z.add_argument("--jobs", type=int, default=6)
+    z.add_argument("--psyz", type=Path, default=ROOT / "third_party" / "psyz" / "psyz" / "include")
+    d = sub.add_parser("dialect", help="count what a newer C dialect breaks")
+    d.add_argument("--build", type=Path, required=True)
+    d.add_argument("--jobs", type=int, default=6)
+    d.add_argument("--std", default="gnu17")
     args = ap.parse_args()
     if args.topic == "vram":
         vram(args.decomp)
-    elif args.topic == "bounds":
-        bounds(args.build, args.jobs)
+    elif args.topic == "dialect":
+        dialect(args.build, args.jobs, args.std)
+    elif args.topic == "psyz-headers":
+        psyz_headers(args.build, args.jobs, args.psyz)
+    elif args.topic == "hazards":
+        hazards(args.build, args.jobs, args.out)
     else:
         fixes(args.build, args.out)
 
