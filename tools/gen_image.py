@@ -147,13 +147,9 @@ def probe(
     """(units that do not compile, the shim arguments of those that need their entry)."""
 
     def compiles(u: dict, extra: list[str]) -> bool:
-        cmd = cc + flags + [f"-I{i}" for i in u["includes"]] + extra
-        return (
-            subprocess.run(
-                cmd + ["-fsyntax-only", u.get("compile", u["file"])], capture_output=True
-            ).returncode
-            == 0
-        )
+        cmd = cc + [f"-I{i}" for i in u["includes"]] + flags + extra  # CMake's order
+        unit = u.get("compile", u["file"])
+        return subprocess.run(cmd + ["-fsyntax-only", unit], capture_output=True).returncode == 0
 
     def check(u: dict) -> tuple[bool, list[str]]:
         if compiles(u, []):
@@ -293,8 +289,9 @@ def main() -> None:
     decomp = args.decomp.resolve()
 
     all_units = load_units(decomp)
-    patched = patches.apply(decomp, ROOT / "patches", args.cmake_out.parent / "patched")
-    patches.redirect(all_units, patched)
+    patched_dir = args.cmake_out.parent / "patched"
+    patched = patches.apply(decomp, ROOT / "patches", patched_dir)
+    patches.redirect(all_units, patched, patched_dir)
     unit_fixes = read_unit_fixes(args.unit_fixes, decomp)
     if not args.overlays:
         all_units = [u for u in all_units if u["image"] in args.image]
