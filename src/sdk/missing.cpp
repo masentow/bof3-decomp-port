@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <span>
 
 extern "C" {
 // PsyZ's libsnd internals (PsyQ decomp, libsnd_private.h).
@@ -13,12 +14,7 @@ void _SsSndReplay(short access, short seq);  // NOLINT(bugprone-reserved-identif
 
 namespace {
 
-struct StubCount {
-    const char* name;
-    unsigned long calls;
-};
-
-StubCount g_stubs[32];
+bof3::StubHit g_stubs[32];
 unsigned g_stub_count;
 
 struct Matrix {  // PsyQ MATRIX: 3.12 fixed-point rotation, then translation
@@ -47,6 +43,10 @@ void Stub(const char* name) {
     if (g_stub_count < sizeof(g_stubs) / sizeof(g_stubs[0])) {
         g_stubs[g_stub_count++] = {name, 1};
     }
+}
+
+std::span<const StubHit> StubHits() {
+    return {g_stubs, g_stub_count};
 }
 
 void ReportStubs() {

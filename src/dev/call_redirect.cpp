@@ -16,18 +16,23 @@
 #include <cstdlib>
 #include <span>
 
+#if defined(__linux__)
+#include <dlfcn.h>
+#endif
+
 namespace bof3 {
 
 namespace {
 
 constexpr int kUnservedExitStatus = 3;
+constexpr int kFaultExitStatus = 4;
 constexpr std::size_t kMaxLoggedLowReads = 64;
 constexpr std::size_t kMessageSize = 256;
 
 // The diagnostics' state: one per process, as the fault handler is.
 struct Redirect {
     OverlayRegistry* registry = nullptr;
-    void (*on_exit)() = nullptr;
+    void (*on_exit)(int status, const char* what) = nullptr;
     std::size_t fallback_hits = 0;
     std::array<std::uint32_t, kMaxLoggedLowReads> logged_low_reads{};
     std::size_t logged_low_read_count = 0;
@@ -37,14 +42,20 @@ Redirect g_redirect;
 
 using Message = std::array<char, kMessageSize>;
 
-[[noreturn]] void Unserved(const Message& what, std::uint32_t address, std::uint32_t caller) {
-    std::fprintf(stderr, "bof3: %s (at 0x%08X, called from host 0x%08X)\n", what.data(), address,
-                 caller);
+[[noreturn]] void End(int status, const char* what) {
+    std::fprintf(stderr, "bof3: %s\n", what);
     if (g_redirect.on_exit) {
-        g_redirect.on_exit();
+        g_redirect.on_exit(status, what);
     }
     std::fflush(nullptr);
-    std::_Exit(kUnservedExitStatus);
+    std::_Exit(status);
+}
+
+[[noreturn]] void Unserved(const Message& what, std::uint32_t address, std::uint32_t caller) {
+    std::array<char, 2 * kMessageSize> line{};
+    std::snprintf(line.data(), line.size(), "%s (at 0x%08X, called from host 0x%08X)", what.data(),
+                  address, caller);
+    End(kUnservedExitStatus, line.data());
 }
 
 // The return address a call left on the stack.
@@ -146,16 +157,32 @@ bool OnFault(dev::FaultKind kind, dev::FaultRegisters& regs, std::uint32_t addre
         return true;
     }
 
-    std::fprintf(stderr, "bof3: memory fault at 0x%08X (host pc 0x%08X)\n", address, pc);
-    return false;
+    Message what{};
+    const char* module = "";
+    std::uintptr_t offset = pc;
+#if defined(__linux__)
+    Dl_info info{};
+    if (dladdr(reinterpret_cast<void*>(static_cast<std::uintptr_t>(pc)), &info) != 0 &&
+        info.dli_fname) {
+        module = info.dli_fname;
+        offset = pc - reinterpret_cast<std::uintptr_t>(info.dli_fbase);
+    }
+#endif
+    std::snprintf(what.data(), what.size(), "memory fault at 0x%08X (host pc 0x%08X, %s+0x%X)",
+                  address, pc, module, static_cast<unsigned>(offset));
+    End(kFaultExitStatus, what.data());
 }
 
 }  // namespace
 
-bool InstallCallRedirect(OverlayRegistry& registry, void (*on_exit)()) {
+bool InstallCallRedirect(OverlayRegistry& registry, void (*on_exit)(int status, const char* what)) {
     g_redirect.registry = &registry;
     g_redirect.on_exit = on_exit;
     return dev::InstallFaultHandler(OnFault);
+}
+
+std::size_t LowReadSites() {
+    return g_redirect.logged_low_read_count;
 }
 
 std::size_t FallbackHits() {
