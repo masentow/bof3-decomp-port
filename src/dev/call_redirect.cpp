@@ -72,7 +72,7 @@ void LogLowRead(std::uint32_t address, std::uint32_t pc) {
 // console). Moving the base register to the KSEG0 copy and retrying gives the console's
 // result.
 bool RebaseLowAccess(dev::FaultRegisters& regs, std::uint32_t address) {
-    if (address >= kRamSize) {
+    if (address >= kRamSize || *regs.pc < kRamSize) {
         return false;
     }
 

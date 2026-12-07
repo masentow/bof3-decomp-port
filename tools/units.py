@@ -29,6 +29,15 @@ def image_of(asm_dir: str) -> str:
     return "/".join(parts)
 
 
+def _host_path(raw: str, decomp: Path) -> Path:
+    """Resolve a compile_commands directory on the host (handles WSL /mnt/<drive>/ paths on Windows)."""
+    if sys.platform == "win32" and raw.startswith("/mnt/") and len(raw) > 6 and raw[6] == "/":
+        drive = raw[5].upper()
+        return Path(f"{drive}:/{raw[7:]}")
+    p = Path(raw)
+    return p if p.exists() else (decomp / "build" / "meson")
+
+
 def load_units(decomp: Path) -> list[dict]:
     db = decomp / "build" / "meson" / "compile_commands.json"
     if not db.exists():
@@ -46,11 +55,11 @@ def load_units(decomp: Path) -> list[dict]:
             elif arg.startswith("-I") and not arg.startswith("-I/"):
                 inc = arg[2:]
                 if inc not in (".", "include/psyq"):  # the port serves PsyZ's SDK headers
-                    includes.append(str((decomp / inc).resolve()))
-        src = (Path(entry["directory"]) / entry["file"]).resolve()
+                    includes.append((decomp / inc).resolve().as_posix())
+        src = (_host_path(entry["directory"], decomp) / entry["file"]).resolve()
         if not src.exists():
             continue  # a stale entry for a unit the decomp moved
-        units.append({"image": image, "file": str(src), "includes": includes})
+        units.append({"image": image, "file": src.as_posix(), "includes": includes})
     units.sort(key=lambda u: (u["image"] or "", u["file"]))
     return units
 
