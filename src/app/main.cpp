@@ -12,11 +12,14 @@
 #include "sdk/cd.h"
 #include "sdk/stubs.h"
 
-#include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_stdinc.h>
+#include "disc_prompt.h"
+#include "input_state.h"
+#include "window_state.h"
+#include <psyz/audio.h>
 #include <psyz/system.h>
 #include <psyz/video.h>
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -26,6 +29,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 extern "C" {
 void stup2(void);  // the decomp's model of the PsyQ startup: clears the executable's BSS
@@ -35,27 +39,8 @@ void SYS_Main(void);  // the game's main loop; never returns
 namespace {
 
 constexpr std::string_view kExePath = "SLUS_004.22";
-
-constexpr std::string_view kPortableMarker = "portable.txt";
 constexpr std::string_view kSettingsFile = "bof3.toml";
-
-std::filesystem::path ExecutableDir() {
-    const char* base = SDL_GetBasePath();  // owned by SDL
-    return base ? std::filesystem::path(base) : std::filesystem::path{};
-}
-
-// Settings and saves live in the user's folder, or beside the executable with a
-// `portable.txt` marker there.
-std::filesystem::path SettingsDir() {
-    std::error_code ec;
-    std::filesystem::path exe_dir = ExecutableDir();
-    if (!exe_dir.empty() && std::filesystem::exists(exe_dir / kPortableMarker, ec)) {
-        return exe_dir;
-    }
-
-    std::unique_ptr<char, decltype(&SDL_free)> pref(SDL_GetPrefPath("", "bof3-port"), SDL_free);
-    return pref ? std::filesystem::path(pref.get()) : std::filesystem::path{};
-}
+constexpr std::string_view kKeybindingsFile = "keybindings.json";
 
 // Maps RAM and the scratchpad. False when an address range is taken; the reason is logged.
 bool MapAddressSpace() {
@@ -81,6 +66,8 @@ void FirstRun(const std::filesystem::path& settings_dir) {
 // The port's state beside the game's own memory.
 struct App {
     bof3::Options options;
+    bof3::Settings settings{};
+    std::filesystem::path settings_file{};
     bof3::OverlayRegistry overlays{bof3::generated::kProgramImages, bof3::os::SetExecutable};
 };
 
@@ -88,6 +75,7 @@ App* g_app;
 
 // Runs on every way out of the game: a normal end, --dump-vram, an unserved call.
 void Shutdown() {
+    bof3::FlushWindowState();
     bof3::ReportStubs();
     if (const std::size_t hits = bof3::FallbackHits()) {
         std::fprintf(stderr, "bof3: %zu calls reached an image before it was installed\n", hits);
@@ -121,6 +109,8 @@ void Shutdown() {
 // Runs at the end of every VSync the game calls, on the game's thread: the CD sectors due,
 // then the images the game finished loading.
 void OnVSync() {
+    bof3::PollWindowState();
+    bof3::PollInputState();
     bof3::DeliverCdSectors();
     g_app->overlays.Refresh();
 
@@ -154,16 +144,52 @@ void ReportMissingBodies(const bof3::OverlayRegistry& overlays, bool list) {
     }
 }
 
-// The user's disc, found and checked against the release; null after explaining why not.
-std::unique_ptr<bof3::DiscSource> OpenDisc(const App& app,
-                                           const std::filesystem::path& settings_dir) {
-    const bof3::Settings settings =
-        bof3::ReadSettings(settings_dir.empty() ? settings_dir : settings_dir / kSettingsFile);
+// The settings file path: `--config PATH` when given, else `bof3.toml` under `dir`.
+std::filesystem::path SettingsIn(const bof3::Options& options, const std::filesystem::path& dir) {
+    return !options.config.empty() ? options.config : (dir.empty() ? dir : dir / kSettingsFile);
+}
+
+// Finds the disc in standard locations, or prompts interactively on first launch.
+std::unique_ptr<bof3::DiscSource> LocateOrBrowse(const App& app,
+                                                 const std::filesystem::path& exe_dir,
+                                                 std::optional<std::filesystem::path>& browsed) {
     std::error_code ec;
-    const auto candidates = bof3::DiscCandidates(app.options, settings, ExecutableDir(),
-                                                 std::filesystem::current_path(ec));
-    auto disc = bof3::LocateDisc(candidates, bof3::generated::kDiscLayout);
+    const auto candidates =
+        bof3::DiscCandidates(app.options, app.settings, exe_dir, std::filesystem::current_path(ec));
+    if (auto disc = bof3::LocateDisc(candidates, bof3::generated::kDiscLayout)) {
+        return disc;
+    }
+    const bool interactive =
+        !app.options.load_only && !app.options.list_missing && app.options.dump_after <= 0;
+    if (!interactive) {
+        return nullptr;
+    }
+    browsed = bof3::BrowseDiscFolder(exe_dir);
+    if (!browsed) {
+        return nullptr;
+    }
+    const std::array picked = {*browsed};
+    return bof3::LocateDisc(picked, bof3::generated::kDiscLayout);
+}
+
+// The user's disc, found and checked against the release, then wrapped with any configured
+// localization or asset overrides; null after explaining why not.
+std::unique_ptr<bof3::DiscSource> OpenDisc(App& app, const std::filesystem::path& settings_dir) {
+    std::error_code ec;
+    const std::filesystem::path exe_dir = bof3::ExecutableDir();
+    const std::filesystem::path settings_path = SettingsIn(app.options, settings_dir);
+    app.settings = bof3::ReadSettings(settings_path);
+    const std::filesystem::path preferred_dir = exe_dir.empty() ? settings_dir : exe_dir;
+    app.settings_file = std::filesystem::exists(settings_path, ec)
+                            ? settings_path
+                            : SettingsIn(app.options, preferred_dir);
+    std::optional<std::filesystem::path> browsed;
+    auto disc = LocateOrBrowse(app, exe_dir, browsed);
     if (!disc) {
+        if (browsed) {
+            bof3::ShowDiscError("No Breath of Fire III disc (.cue or extracted files) found in:\n" +
+                                browsed->string());
+        }
         FirstRun(settings_dir);
         return nullptr;
     }
@@ -171,8 +197,20 @@ std::unique_ptr<bof3::DiscSource> OpenDisc(const App& app,
     if (const auto wrong = bof3::CheckIdentity(*disc, bof3::generated::kDiscIdentity)) {
         std::fprintf(stderr, "bof3: %s is not the expected disc: %s\n", disc->Describe().c_str(),
                      wrong->c_str());
+        if (browsed) {
+            bof3::ShowDiscError("The selected folder does not hold Breath of Fire III (USA):\n" +
+                                *wrong);
+        }
         return nullptr;
     }
+    if (browsed) {
+        if (bof3::SaveDiscSetting(app.settings_file, *browsed)) {
+            std::printf("bof3: remembered disc folder in %s\n", app.settings_file.string().c_str());
+        }
+    }
+
+    const auto override_dirs = bof3::OverrideDirs(app.options, app.settings, settings_dir, exe_dir);
+    disc = bof3::WrapWithOverrides(std::move(disc), override_dirs, bof3::generated::kDiscLayout);
     std::printf("bof3: %s\n", disc->Describe().c_str());
     return disc;
 }
@@ -189,7 +227,21 @@ bool LoadExecutable(bof3::DiscSource& disc) {
     return true;
 }
 
-// Installs the executable's thunks, the CD layer, the diagnostics and the VSync hook.
+// Runs a child PS-X EXE loaded into RAM (LOGO.EXE); skipped during --dump-vram reference runs.
+void RunChildExe(std::uint32_t pc0) {
+    if (g_app->options.dump_after > 0) {
+        bof3::Stub("Exec (logo movie skipped)");
+        return;
+    }
+    if (!bof3::InRam(pc0)) {
+        std::fprintf(stderr, "bof3: Exec skipped invalid entry 0x%08X\n", pc0);
+        return;
+    }
+    g_app->overlays.Refresh();
+    reinterpret_cast<void (*)()>(static_cast<std::uintptr_t>(pc0))();
+}
+
+// Installs the executable's thunks, audio, CD layer, diagnostics and VSync hook.
 bool PrepareToRun(App& app, bof3::DiscSource& disc) {
     app.overlays.Refresh();
     if (!bof3::AttachDisc(disc)) {
@@ -199,8 +251,16 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
         std::fprintf(stderr, "bof3: cannot install the call redirect on this platform\n");
         return false;
     }
+    bof3::SetExecHandler(RunChildExe);
+    Psyz_SetTitle("Breath of Fire III");
+    if (app.options.dump_after <= 0) {
+        bof3::InstallWindowState(app.settings_file, app.settings.window_width,
+                                 app.settings.window_height);
+        bof3::InstallInputState(app.settings_file.parent_path() / kKeybindingsFile);
+    }
+    Psyz_AudioInit();
     Psyz_SetVSyncCb(OnVSync);
-    Psyz_VideoSetInternalResolution(app.options.internal_res);
+    Psyz_VideoSetInternalResolution(bof3::EffectiveInternalRes(app.options, app.settings));
     return true;
 }
 
@@ -210,7 +270,7 @@ int main(int argc, char** argv) {
     static App app{bof3::ParseOptions(argc, argv)};
     g_app = &app;
 
-    const auto disc = OpenDisc(app, SettingsDir());
+    const auto disc = OpenDisc(app, bof3::SettingsDir());
     if (!disc) {
         return 2;
     }

@@ -30,10 +30,34 @@ bof3 --disc /path/to/extracted        # a folder with SYSTEM.CNF, SLUS_004.22 an
 bof3                                  # looks beside bof3, then in the current folder
 ```
 
-The disc is searched in that order, then at `disc = "..."` in `bof3.toml` in the user's config
-folder (or beside `bof3` when a `portable.txt` marker is there). On start the port checks the size
-and SHA-1 of `SYSTEM.CNF` and `SLUS_004.22`; a wrong disc or region gets one line saying so. This
-repository holds no game data and never will.
+The disc is searched in that order, then at `disc = "..."` in `bof3.toml` (beside `bof3` when
+present or in portable mode with `portable.txt`, otherwise in the user's config folder; `--config`
+overrides the file path). On an interactive first launch with no disc found, `bof3` opens a native
+folder picker and remembers the verified folder in `bof3.toml` beside `bof3`. On start the port
+checks the size and SHA-1 of `SYSTEM.CNF` and `SLUS_004.22`; a wrong disc or region gets one line
+saying so. This repository holds no game data and never will.
+
+### Configuration and localization overrides
+
+`bof3.toml` accepts optional settings (CLI flags override the file):
+
+```toml
+disc = "/path/to/Breath of Fire III (USA).cue"
+locale = "es"           # loads overrides/<locale>/ over the disc (--locale CODE)
+override_dir = ""       # explicit folder of replacement disc files (--override PATH)
+internal_res = 0        # 0 = auto, 1 = native PS1, 2.. = scale (--internal-res N)
+window_width = 0        # 0 = monitor-appropriate default; updated automatically on resize
+window_height = 0
+```
+
+Place replacement disc files (matching the disc's relative paths, case-insensitive, such as
+`BIN/ETC/...`) under `overrides/<locale>/` beside `bof3` or in the settings folder, or point
+`--override` / `override_dir` at a folder. Base disc identity is verified before overrides apply,
+and untouched files fall through to the original disc.
+
+Keyboard controls are stored in `keybindings.json` beside `bof3.toml` (created automatically on
+first launch with the default layout). Edit any button to an SDL key name (such as `"Space"`,
+`"Return"`, `"Left Shift"`) or an array of keys; changes reload automatically while the game runs.
 
 ## Build
 
@@ -57,8 +81,8 @@ The port reproduces the PS1 memory map, so it runs as a 32-bit x86 process with 
 - **Linux i686**: works today (an x86_64 machine with multilib).
 - **Windows x86**: a 32-bit process, linked large-address-aware so 0x80000000 is user space.
   `src/os/memory_windows.cpp` maps it with `VirtualAlloc` and makes installed code executable with
-  `VirtualProtect`; the development diagnostics hook traps through a vectored exception handler. CI
-  builds the port core with MinGW-w64; the game build on Windows is not tried yet.
+  `VirtualProtect`; the development diagnostics hook traps through a vectored exception handler.
+  Builds and runs with MinGW-w64 (MSYS2 MINGW32, static SDL3 + PsyZ with Direct3D 12 / Vulkan).
 - **macOS**: no 32-bit processes since 10.15, so this form cannot run there. Another route (wasm, or
   ILP32 work in the decomp) is in the architecture's "Later".
 

@@ -11,14 +11,26 @@ add_subdirectory(
 # The shim defines the PsyQ 3.7 entry points whose records differ from PsyZ's (GPU
 # packets, ordering tables, DRAWENV). A renamed copy of libpsyz.a keeps PsyZ's own
 # versions reachable as psyz_<name> and out of the way of the shim's.
+if(WIN32)
+    # 32-bit Windows PE/COFF prepends '_' to every C cdecl symbol.
+    set(BOF3_SYM_PREFIX "_")
+else()
+    set(BOF3_SYM_PREFIX "")
+endif()
 set(BOF3_PSYZ_RENAMES "${CMAKE_CURRENT_SOURCE_DIR}/src/sdk/psyz_renames.txt")
 set(BOF3_PSYZ_LIB "${CMAKE_BINARY_DIR}/libpsyz_port.a")
 add_custom_command(
     OUTPUT "${BOF3_PSYZ_LIB}"
     COMMAND
-        "${CMAKE_OBJCOPY}" "--redefine-syms=${BOF3_PSYZ_RENAMES}"
-        "$<TARGET_FILE:psyz>" "${BOF3_PSYZ_LIB}"
-    DEPENDS psyz "${BOF3_PSYZ_RENAMES}"
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/redefine_psyz.py" --input
+        "$<TARGET_FILE:psyz>" --output "${BOF3_PSYZ_LIB}" --renames
+        "${BOF3_PSYZ_RENAMES}" --sym-prefix "${BOF3_SYM_PREFIX}" --objcopy
+        "${CMAKE_OBJCOPY}" --ar "${CMAKE_AR}" --nm "${CMAKE_NM}"
+    DEPENDS
+        psyz
+        "${BOF3_PSYZ_RENAMES}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/redefine_psyz.py"
     COMMENT "Renaming the PsyZ entry points the shim replaces"
 )
 add_custom_target(psyz_port DEPENDS "${BOF3_PSYZ_LIB}")
@@ -35,6 +47,10 @@ set(BOF3_SHIM_PSYQ37 "${CMAKE_CURRENT_SOURCE_DIR}/src/sdk/psyq37")
 # PS1 C semantics: char is unsigned, overflow wraps, any pointer may alias, address 0 is RAM.
 # -fkeep-static-functions: handler tables in retail data reach static functions the C never
 # calls by name; kept bodies also keep the standard calling convention the dispatcher needs.
+# -fno-aggressive-loop-optimizations: retail loops walk across adjacent arrays (e.g.
+# g_Actors[30] into g_PartyActors[4]); modern GCC otherwise deletes the loop exit check.
+# -fno-tree-dse -fno-dse: retail code writes adjacent globals through negative/offset pointers
+# from a scalar symbol (e.g. &D_80145EC8 - 1 in Game_PlaceParty); DSE otherwise drops the store.
 set(BOF3_GAME_DEFINES BOF3_PORT LANGUAGE_C _LANGUAGE_C)
 set(BOF3_GAME_OPTIONS
     -w
@@ -42,6 +58,9 @@ set(BOF3_GAME_OPTIONS
     -fwrapv
     -fno-strict-aliasing
     -fno-delete-null-pointer-checks
+    -fno-aggressive-loop-optimizations
+    -fno-tree-dse
+    -fno-dse
     -fno-pic
     -fkeep-static-functions
 )
@@ -59,7 +78,7 @@ function(bof3_game_target target)
     target_compile_definitions(${target} PRIVATE ${BOF3_GAME_DEFINES})
     target_compile_options(
         ${target}
-        PRIVATE "SHELL:-include ${BOF3_GAME_PRELUDE}" ${BOF3_GAME_OPTIONS}
+        PRIVATE "SHELL:-include \"${BOF3_GAME_PRELUDE}\"" ${BOF3_GAME_OPTIONS}
     )
 endfunction()
 
@@ -88,16 +107,20 @@ endforeach()
 foreach(i IN LISTS BOF3_GAME_INCLUDES)
     list(APPEND probe_flags -I${i})
 endforeach()
-list(JOIN probe_flags " " probe_flags)
+set(probe_args)
+foreach(flag IN LISTS probe_flags)
+    list(APPEND probe_args "--probe-flag=${flag}")
+endforeach()
 execute_process(
     COMMAND
         "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_image.py"
-        ${BOF3_GEN_ARGS} --probe-cc "${CMAKE_C_COMPILER} ${CMAKE_C_FLAGS}"
-        --probe-flags "${probe_flags}" --unit-fixes
-        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/unit_fixes.toml" --probe-report
-        "${BOF3_GEN}/dropped_units.txt" --cmake-out "${BOF3_GEN}/units.cmake"
-        --ld-out "${BOF3_GEN}/resident.ld" --entries-out
-        "${BOF3_GEN}/resident.json" --sdk-out "${BOF3_GEN}/sdk_names.txt"
+        ${BOF3_GEN_ARGS} --sym-prefix "${BOF3_SYM_PREFIX}" --probe-cc
+        "${CMAKE_C_COMPILER}" --probe-flags "${CMAKE_C_FLAGS}" ${probe_args}
+        --unit-fixes "${CMAKE_CURRENT_SOURCE_DIR}/cmake/unit_fixes.toml"
+        --probe-report "${BOF3_GEN}/dropped_units.txt" --cmake-out
+        "${BOF3_GEN}/units.cmake" --ld-out "${BOF3_GEN}/resident.ld"
+        --entries-out "${BOF3_GEN}/resident.json" --sdk-out
+        "${BOF3_GEN}/sdk_names.txt"
     RESULT_VARIABLE gen_result
 )
 if(NOT gen_result EQUAL 0)
@@ -125,9 +148,10 @@ function(bof3_add_overlay image prefix elf)
         COMMAND
             "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/prefix_image.py" --elf "${elf}"
-            --prefix ${prefix} --resident "${BOF3_GEN}/resident.ld" --sdk
-            "${BOF3_GEN}/sdk_names.txt" --objcopy "${CMAKE_OBJCOPY}" --ar
-            "${CMAKE_AR}" --out "${out}" "$<TARGET_OBJECTS:${name}>"
+            --prefix ${prefix} --sym-prefix "${BOF3_SYM_PREFIX}" --resident
+            "${BOF3_GEN}/resident.ld" --sdk "${BOF3_GEN}/sdk_names.txt"
+            --objcopy "${CMAKE_OBJCOPY}" --ar "${CMAKE_AR}" --out "${out}"
+            "$<TARGET_OBJECTS:${name}>"
         DEPENDS
             ${name}
             "$<TARGET_OBJECTS:${name}>"
@@ -144,21 +168,35 @@ function(bof3_add_overlay image prefix elf)
 endfunction()
 
 include("${BOF3_GEN}/units.cmake")
-add_library(bof3_game OBJECT ${BOF3_GAME_UNITS})
+# area_setup_script.c declares Area_RunSetupIf/Not void while callers read their u8* return;
+# rename those void bodies out of the way and supply the u8*-returning fix in bof3_game.
+set_property(
+    SOURCE "${BOF3_DECOMP_DIR}/src/engine/area/map/area_setup_script.c"
+    APPEND
+    PROPERTY
+        COMPILE_OPTIONS
+            "-DArea_RunSetupIf=bof3_void_Area_RunSetupIf"
+            "-DArea_RunSetupIfNot=bof3_void_Area_RunSetupIfNot"
+)
+add_library(bof3_game OBJECT ${BOF3_GAME_UNITS} src/game/area_setup_fix.c)
 bof3_game_target(bof3_game)
 
 get_property(overlay_archives GLOBAL PROPERTY BOF3_OVERLAY_ARCHIVES)
 get_property(overlay_entries GLOBAL PROPERTY BOF3_OVERLAY_ENTRIES)
 get_property(overlay_scripts GLOBAL PROPERTY BOF3_OVERLAY_SCRIPTS)
+string(JOIN "\n" overlay_entries_text ${overlay_entries})
+file(WRITE "${BOF3_GEN}/overlay_entries.txt" "${overlay_entries_text}\n")
 add_custom_command(
     OUTPUT "${BOF3_GEN}/program_images.cpp" "${BOF3_GEN}/overlays.ld"
     COMMAND
         "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dispatch.py" --resident
         "${BOF3_GEN}/resident.json" --table-out "${BOF3_GEN}/program_images.cpp"
-        --ld-out "${BOF3_GEN}/overlays.ld" ${overlay_entries}
+        --ld-out "${BOF3_GEN}/overlays.ld" --entries-file
+        "${BOF3_GEN}/overlay_entries.txt"
     DEPENDS
         "${BOF3_GEN}/resident.json"
+        "${BOF3_GEN}/overlay_entries.txt"
         ${overlay_entries}
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_dispatch.py"
     COMMENT "Writing the program image table"
@@ -184,13 +222,20 @@ add_library(
     src/sdk/gpu_primitives.cpp
     src/sdk/kernel.cpp
     src/sdk/missing.cpp
+    src/sdk/snd_seq.cpp
+    src/sdk/snd_voice.cpp
+    src/sdk/stream.cpp
 )
 add_dependencies(bof3_sdk psyz_port)
 target_include_directories(bof3_sdk PUBLIC src/sdk/include)
 target_include_directories(
     bof3_sdk
     SYSTEM
-    PRIVATE third_party/psyz/psyz/include third_party/minicoro
+    PRIVATE
+        third_party/psyz/psyz/include
+        third_party/psyz/decomp/src/libcd
+        third_party/psyz/decomp/src/libsnd
+        third_party/minicoro
 )
 target_compile_definitions(bof3_sdk PRIVATE __psyz)
 target_compile_options(bof3_sdk PRIVATE ${BOF3_WARNINGS})
@@ -199,7 +244,10 @@ target_link_libraries(bof3_sdk PUBLIC bof3_core bof3_disc)
 # --- app: the entry, the generated image glue and the game, linked as one binary ---------
 add_executable(
     bof3
+    src/app/disc_prompt.cpp
+    src/app/input_state.cpp
     src/app/main.cpp
+    src/app/window_state.cpp
     "${BOF3_GEN}/program_images.cpp"
     "${BOF3_GEN}/disc_layout.cpp"
     $<TARGET_OBJECTS:bof3_sdk>
@@ -212,7 +260,13 @@ target_compile_options(bof3 PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${BOF3_WARNINGS}>)
 target_compile_definitions(bof3 PRIVATE __psyz)
 if(WIN32)
     # PS1 RAM sits at 0x80000000, above 2 GB: the process must be large-address-aware.
-    target_link_options(bof3 PRIVATE "LINKER:--large-address-aware")
+    # Disable dynamic base so Windows loads at the preferred ImageBase and PC-relative calls
+    # into PS1 RAM stay aligned.
+    target_link_options(
+        bof3
+        PRIVATE "LINKER:--large-address-aware" "LINKER:--disable-dynamicbase"
+    )
+    target_link_libraries(bof3 PRIVATE ws2_32)
 endif()
 # The game's globals resolve to their PS1 addresses through the generated scripts; a
 # script assignment overrides the object's own definition.
@@ -224,13 +278,14 @@ target_link_options(
         "LINKER:${BOF3_GEN}/overlays.ld"
 )
 if(overlay_archives)
-    target_link_options(
-        bof3
-        PRIVATE
-            "LINKER:--whole-archive"
-            ${overlay_archives}
-            "LINKER:--no-whole-archive"
-    )
+    set(overlay_rsp_lines "-Wl,--whole-archive")
+    foreach(archive IN LISTS overlay_archives)
+        list(APPEND overlay_rsp_lines "\"${archive}\"")
+    endforeach()
+    list(APPEND overlay_rsp_lines "-Wl,--no-whole-archive")
+    string(JOIN "\n" overlay_rsp_text ${overlay_rsp_lines})
+    file(WRITE "${BOF3_GEN}/overlays.rsp" "${overlay_rsp_text}\n")
+    target_link_options(bof3 PRIVATE "@${BOF3_GEN}/overlays.rsp")
 endif()
 target_link_libraries(
     bof3
