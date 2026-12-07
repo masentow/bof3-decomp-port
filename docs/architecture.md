@@ -20,15 +20,15 @@ the arrows does not compile.
   SDL3        os           os: PS1 memory at fixed addresses, page protection
 ```
 
-| layer  | may use                        | may not use            | tested by    |
-| ------ | ------------------------------ | ---------------------- | ------------ |
-| `os`   | the OS's memory calls          | everything else        | `make test`  |
-| `core` | the C++ library, toml++        | SDL, PsyZ, OS headers  | `make test`  |
-| `disc` | the C++ library, OpenSSL SHA-1 | SDL, PsyZ, OS headers  | `make test`  |
-| `dev`  | `core`, `os`, signals or SEH   | SDL, PsyZ              | `make test`  |
-| `sdk`  | `core`, `disc`, PsyZ           | SDL, OS headers        | `make slice` |
-| `game` | `sdk` names only (C)           | anything of the port's | `make slice` |
-| `app`  | everything                     | —                      | `make slice` |
+| layer  | may use                      | may not use            | tested by    |
+| ------ | ---------------------------- | ---------------------- | ------------ |
+| `os`   | the OS's memory calls        | everything else        | `make test`  |
+| `core` | the C++ library, toml++      | SDL, PsyZ, OS headers  | `make test`  |
+| `disc` | the C++ library              | SDL, PsyZ, OS headers  | `make test`  |
+| `dev`  | `core`, `os`, signals or SEH | SDL, PsyZ              | `make test`  |
+| `sdk`  | `core`, `disc`, PsyZ         | SDL, OS headers        | `make slice` |
+| `game` | `sdk` names only (C)         | anything of the port's | `make slice` |
+| `app`  | everything                   | —                      | `make slice` |
 
 **Why `os` exists.** SDL3 allocates memory wherever the C library does and has no page protection.
 The port needs RAM at 0x80000000 and the scratchpad at 0x1F800000 (retail data holds absolute
@@ -36,6 +36,15 @@ pointers), and it needs to mark installed code pages executable. That is `MapFix
 `SetExecutable`: `memory_posix.cpp` (mmap, mprotect) and `memory_windows.cpp` (VirtualAlloc,
 VirtualProtect), about 30 lines each. Nothing else in a release build is OS-specific: threads are
 minicoro coroutines, windows, input and audio are SDL3 through PsyZ.
+
+## What a later modern port reuses
+
+This repository is the faithful port. A later modding port (scripting, modern code changes) would
+keep everything that is not the game: `os`, `core` (memory model, program images and the function
+table, options), `disc`, `dev`, `sdk` and `app`. None of them names a decomp file; they read the
+decomp only through the generated tables. It would replace `src/game`, `cmake/unit_fixes.toml`,
+`patches/` and the generators' inputs. The function table (name, PS1 address, native body, per
+image, one install path) is the surface such a port would hook; this one adds no hook API.
 
 ## Decisions
 
