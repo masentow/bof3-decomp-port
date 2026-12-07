@@ -89,6 +89,16 @@ foreach(layer bof3_os bof3_core bof3_disc bof3_dev)
     )
 endforeach()
 
+# The fixed mappings on this OS; CI runs it on Linux and Windows.
+add_executable(bof3_map_test tests/map_test.cpp)
+target_link_libraries(bof3_map_test PRIVATE bof3_core bof3_os)
+target_compile_options(bof3_map_test PRIVATE ${BOF3_WARNINGS})
+if(WIN32)
+    target_link_options(bof3_map_test PRIVATE "LINKER:--large-address-aware")
+else()
+    target_link_options(bof3_map_test PRIVATE -no-pie)
+endif()
+
 if(NOT WIN32) # the tests fork to watch the trap end a process
     enable_testing()
     add_executable(
@@ -108,6 +118,7 @@ if(NOT WIN32) # the tests fork to watch the trap end a process
     target_compile_options(bof3_core_tests PRIVATE ${BOF3_WARNINGS})
     target_link_options(bof3_core_tests PRIVATE -no-pie)
     add_test(NAME core COMMAND bof3_core_tests)
+    add_test(NAME map COMMAND bof3_map_test)
 endif()
 
 # --- The game, when a built decomp is there ----------------------------------------------
