@@ -1,6 +1,6 @@
 # Status
 
-Checked 2026-12-07 against decomp `8262f1a` and PsyZ `00fb42e`. `make check` with `BOF3_DISC` set
+Checked 2026-12-07 against decomp `082c841` and PsyZ `00fb42e`. `make check` with `BOF3_DISC` set
 reproduces the measured lines.
 
 ## Definition of done
@@ -35,12 +35,12 @@ Acceptance: scripted input routes under lockstep at 1x, one per area of the game
 
 ### 2. Native
 
-| line                                        | test                                               | state                   |
-| ------------------------------------------- | -------------------------------------------------- | ----------------------- |
-| every game function has a native body       | `bof3 --list-missing` prints nothing               | fail: 342 (see numbers) |
-| the bridge list is empty in a release build | release build refuses `--bridge`; bridge log empty | not started             |
-| zero faults on the hot path                 | fault counter at exit is 0 on every route          | partial: 1 low read     |
-| no original EMI code executed               | thunk-only pages; trap and fallback counters are 0 | pass to the title       |
+| line                                        | test                                               | state                  |
+| ------------------------------------------- | -------------------------------------------------- | ---------------------- |
+| every game function has a native body       | `bof3 --list-missing` prints nothing               | fail: 23 (see numbers) |
+| the bridge list is empty in a release build | release build refuses `--bridge`; bridge log empty | not started            |
+| zero faults on the hot path                 | fault counter at exit is 0 on every route          | partial: 1 low read    |
+| no original EMI code executed               | thunk-only pages; trap and fallback counters are 0 | pass to the title      |
 
 ### 3. Faithful
 
@@ -67,37 +67,53 @@ Optional and off by default, except the presentation basics. See "PC quality of 
 
 ## The three numbers
 
-| number                                                              | before |                  now |
-| ------------------------------------------------------------------- | -----: | -------------------: |
-| game functions with no native body (12,309 total; 112 logo SDK out) |  2,890 |                  342 |
-| frames in lockstep on the route (boot, title, new game, field map)  |      0 |                    0 |
-| port-side shims                                                     |      — | 256 (by kind, below) |
+| number                                                              | before |                         now |
+| ------------------------------------------------------------------- | -----: | --------------------------: |
+| game functions with no native body (12,309 total; 112 logo SDK out) |  2,890 |                          23 |
+| frames in lockstep on the route (boot, title, new game, field map)  |      0 |                           0 |
+| hacks (the table below)                                             |      — | 60 shimmed units, 1 dropped |
 
-The 342 are in the 4 units that do not build yet: `area030/04` (237), `menu/start/08` (72),
-`scena03/00` (31) and 2 in the executable. `bof3 --list-missing` lists them (454 with the logo's SDK
-copies).
+The 23 are the 21 functions of `scena07/00/scenario_triggers.c`, the one unit no port-side shim can
+build (a block-scope `static` function declaration), and 2 in the executable. `bof3 --list-missing`
+lists them (135 with the logo's SDK copies).
 
-## Port-side shims by kind
+## Hacks
 
-The game's C is compiled as is; a shim changes how a unit is compiled or what an SDK name resolves
-to, never the unit's text.
+Every mechanism the port needs beyond compiling the game and linking PsyZ. A new one lands only with
+a row here and a way to zero. `make hacks` regenerates the table from the build and the last slice
+log; `make shims CHECK=1` (in `make check`) fails when `cmake/unit_fixes.toml` holds an entry the
+current decomp no longer needs.
 
-| kind                                                     | count | where                      |
-| -------------------------------------------------------- | ----: | -------------------------- |
-| unit shim: `declare` (a prototype before its first use)  |   176 | `cmake/unit_fixes.toml`    |
-| unit shim: `hide` (a header's clashing declaration)      |     8 | `cmake/unit_fixes.toml`    |
-| unit shim: `includes` (a header forced in)               |     9 | `cmake/unit_fixes.toml`    |
-| unit shim: `lvalue` (a cast macro used as an lvalue)     |     7 | `cmake/unit_fixes.toml`    |
-| hand-written unit shim header                            |     1 | `cmake/unit_fixes/`        |
-| SDK entry on PsyQ 3.7 layouts (GPU packets, OT, DRAWENV) |    36 | `src/sdk/gpu*.cpp`         |
-| SDK entry: CD (`CdSearchFile` over the disc layer)       |     1 | `src/sdk/cd.cpp`           |
-| SDK entry: kernel threads and critical sections          |     7 | `src/sdk/kernel.cpp`       |
-| SDK entry implemented from its documented behaviour      |     5 | `src/sdk/missing.cpp`      |
-| SDK stub (counted at exit)                               |     4 | `src/sdk/missing.cpp`      |
-| PsyZ names renamed so the retail-layout entries win      |     — | `src/sdk/psyz_renames.txt` |
+<!-- hacks:begin (tools/hacks.py writes this table) -->
 
-The 200 unit-shim entries cover 128 units. The build applies an entry only when its unit fails
-without it and warns when one is unused, so the count falls as the decomp lands fixes.
+| kind                                              |       count | why it exists                                                                                                                                                                          | how it goes to zero                                                          |
+| ------------------------------------------------- | ----------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| unit shim: `includes`                             |          11 | a header forced in first so a hidden name keeps its prototype                                                                                                                          | goes with its `hide`                                                         |
+| unit shim: `hide_in`                              |           1 | two headers disagree (a matching-only `volatile` view against the plain one)                                                                                                           | the decomp keeps the matching view under `#if defined(MATCHING)`             |
+| unit shim: `declare_first`                        |           1 | a header's inline body calls a `static` the unit defines later                                                                                                                         | the decomp declares it in that header                                        |
+| unit shim: `declare`                              |          79 | a call before the unit's `static` definition (an implicit `int f()` in C89)                                                                                                            | the decomp's linkage work: a prototype ahead of first use                    |
+| unit shim: `hide`                                 |           9 | the unit redeclares a header's name with another type or qualifier                                                                                                                     | one declaration in the decomp                                                |
+| unit shim: `lvalue`                               |           9 | a cast view macro assigned through (cast as lvalue, a gcc 2.7 extension)                                                                                                               | the decomp's macro gives a dereferenced pointer: `(*(T*)&(X))`               |
+| hand-written unit shim header                     |           1 | `party_cursor_view.h`: a unit-local view the generator cannot express                                                                                                                  | the decomp gives the name one declaration per byte width                     |
+| PsyZ names renamed in its archive                 |          42 | PsyZ's GPU records are wider than PsyQ 3.7's; its versions move to `psyz_*`                                                                                                            | PsyZ serves PsyQ 3.7 layouts (upstream, with the owner's go)                 |
+| SDK entry on retail layouts (struct-width bridge) |          36 | packets, ordering tables and DRAWENV in the game's 32-bit layout                                                                                                                       | as above; then these files go                                                |
+| SDK entry PsyZ lacks, served by the port          |          13 | `ApplyMatrixSV`, `CdSearchFile`, `ChangeTh`, `CloseTh`, `EnterCriticalSection`, `ExitCriticalSection`, `GetSp`, `MulMatrix2`, `OpenTh`, `SetSp`, `SsSepPause`, `SsSepReplay`, `__main` | upstream each to PsyZ                                                        |
+| stub: `Exec (logo movie skipped)`                 |           1 | should run LOGO.EXE (the logo movie) as a native module, then return; logs once when hit                                                                                               | implement it                                                                 |
+| stub: `SsSepSetDecrescendo`                       |           1 | should fade one SEP sequence's volume down over a number of ticks; logs once when hit                                                                                                  | implement it                                                                 |
+| stub: `SsSetRVol`                                 |           1 | should set the SPU reverb depth (left, right); logs once when hit                                                                                                                      | implement it                                                                 |
+| stub: `SeAutoVol`                                 |           1 | should ramp a sound effect's volume over time; logs once when hit                                                                                                                      | implement it                                                                 |
+| fault handler: low read                           |           1 | `EMI_NextEntry` (emi.c:329) reads 0x00000000; the host cannot map page 0                                                                                                               | a port-side shim of that read, or the decomp's fix                           |
+| unit the port cannot build                        |           1 | `src/overlays/scenario/scena07/00/scenario_triggers.c`: scenario_triggers.c:13: invalid storage class for function ‘func_801FD610’                                                     | the decomp change in DECOMP-FIXES.md                                         |
+| fault handler: call before refresh                | 1 mechanism | the game loads overlays itself; a call can arrive before the VSync refresh                                                                                                             | the EMI seam (`PORT_EMI_ARCHIVE_LOADED`) refreshes when a load ends          |
+| thunk traps (`int3` after each entry thunk)       | 1 mechanism | stops a jump into the middle of a function or a call with no native body, by name                                                                                                      | stays as a diagnostic; never hit on a passing route                          |
+| fixed-address memory (RAM, scratchpad)            |  2 mappings | retail data holds absolute PS1 pointers                                                                                                                                                | inherent to the 32-bit host form; `docs/architecture.md` has the later forms |
+| prelude macro (`KERNEL_RAM` to KSEG0)             |           1 | the kernel block's physical address is in the host's unmappable first 64 KB                                                                                                            | the decomp's `KERNEL_RAM` uses KSEG0                                         |
+| kernel RAM seeded (TCB table pointer)             |           1 | the game reads the BIOS's thread table pointer                                                                                                                                         | stays: it is BIOS state, not game code                                       |
+| overlay statics globalised (objcopy prefix)       | 1 mechanism | a retail table may point at a `static`; overlays share names                                                                                                                           | stays: it is how one binary holds 412 overlays                               |
+| patches to third-party code                       |           0 | PsyZ, SDL3, toml++ and minicoro are used at their pinned commits                                                                                                                       |                                                                              |
+| environment                                       |           3 | i686 multilib toolchain with 32-bit OpenSSL; uv for the pinned formatters; a decomp checkout built at the same commit (its `build/meson` ELFs)                                         | `make doctor` checks them; static OpenSSL drops the 32-bit library           |
+
+<!-- hacks:end -->
 
 ## Owner criteria
 
@@ -152,13 +168,6 @@ points alone are 367 lines.
   differential test are the planned way to find the first wrong function.
 - **Stubs hit on the way to the title:** `Exec` (the logo movie is skipped) and `SsSetRVol`.
 
-## Low reads the fault handler still rebases
-
-1. `EMI_NextEntry` (`src/engine/emi/loader/emi.c:329`): `*D_80146848 < slot` reads address 0 once at
-   boot, before the TOC pointer is set.
-1. `Area_DrawGridActors` (`src/engine/area/map/area_scene_draw.c:175`): reads 0x32 on the
-   attract-scene crash path; probably a symptom of the crash, not a retail read.
-
 ## Backlog, in order
 
 1. The 4 units that do not build, port-side.
@@ -172,20 +181,17 @@ points alone are 367 lines.
 1. Input and quality of life; presentation; sound.
 1. VRAM transition audit, in parallel once lockstep captures exist.
 
-## PC quality of life
+## Quality of life
 
-Port layer only; each keeps the original look and timing by default.
+The owner's product brief: the order is runs, then just works, then faithful, then quality of life,
+which never delays "runs". Every item is optional, and none changes game logic or memory: the game's
+C is untouched and QOL lives in the adapters.
 
-| item                                                                                | state                   |
-| ----------------------------------------------------------------------------------- | ----------------------- |
-| first-run and wrong-disc message                                                    | log only                |
-| settings file `bof3.toml` in the user's folder, portable mode                       | done (disc path)        |
-| drop-in: a .cue argument or the extracted folder beside `bof3`                      | done                    |
-| stub counter at exit; unserved call named with its caller, exit status 3            | done                    |
-| window, fullscreen toggle (Alt+Enter), integer scaling with 4:3                     | window done; rest to do |
-| pad hot-plug, default gamepad and keyboard mapping                                  | PsyZ default mapping    |
-| pause on focus loss, clean exit, `--log` level                                      | to do                   |
-| optional and off: internal resolution, fast-forward, screenshot, frame-time overlay | later                   |
+| tier                           | QOL                                                                                                                                                                                                                                                                                                                         | where it lives             | state                              |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------- |
+| A (with "just works")          | keyboard and any SDL gamepad, hot-plug, a sensible default map, rebinding in bof3.toml and an in-window overlay; Alt+Enter and borderless fullscreen; integer and aspect-correct scaling; hi-DPI; vsync; pause on focus loss; quit and reset hotkeys                                                                        | app and SDL3/PsyZ settings | PsyZ default map; rest not started |
+| B (after the first field map)  | internal resolution 2x to 8x (effects that read VRAM stay correct or fall back to 1x); dithering toggle; fast-forward (hold or toggle) and frame limiter; skip logo and movies; per-user or portable saves; memory-card import and export; screenshots                                                                      | video and timing adapters  | `--internal-res` only              |
+| C (after the story route runs) | save states (the mapped RAM and adapter state) with optional rewind; analog stick to d-pad options and vibration if the game uses it; texture filtering, perspective-correct texturing, sub-pixel precision; widescreen only if culling allows; turbo text and battle speed by frame skipping only, never by patching logic | tested per feature         | not started                        |
 
 ## PsyZ notes (upstreamable, not filed)
 

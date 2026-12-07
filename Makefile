@@ -15,7 +15,7 @@ RUFF = uvx --quiet ruff@0.8.6
 MDFORMAT = uvx --quiet --with mdformat-gfm==0.4.1 mdformat@0.7.21
 
 .DEFAULT_GOAL := help
-.PHONY: help setup build run test check slice format lint missing shims survey doctor clean
+.PHONY: help setup build run test check slice format lint missing shims hacks survey doctor clean
 
 help: ## List the verbs.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -41,6 +41,7 @@ check: ## The gate: format, build, lint, tests, and the slice when BOF3_DISC is 
 	$(MAKE) build
 	$(MAKE) lint
 	$(MAKE) test
+	@if [ -f $(BUILD_DIR)/gen/probe.json ]; then $(MAKE) shims CHECK=1; fi
 	@if [ -n "$$BOF3_DISC" ] && [ -x $(BUILD_DIR)/bof3 ]; then $(MAKE) slice; \
 	else echo "check: slice skipped (needs a built game and BOF3_DISC=<your .cue>)"; fi
 
@@ -68,8 +69,11 @@ lint: $(BUILD_DIR)/build.ninja ## Run clang-tidy over the port's sources (needs 
 missing: build ## List the game functions with no native body yet (needs DISC or a found disc).
 	$(BUILD_DIR)/bof3 --list-missing $(if $(DISC),--disc "$(DISC)")
 
-shims: build ## Rewrite cmake/unit_fixes.toml from the compiler's errors on the dropped units.
-	python3 tools/shim_units.py --build $(BUILD_DIR)
+shims: build ## Rewrite cmake/unit_fixes.toml from the compiler's errors; CHECK=1 fails if stale.
+	python3 tools/shim_units.py --build $(BUILD_DIR) $(if $(filter 1,$(CHECK)),--check)
+
+hacks: build ## Rewrite the hack table in docs/status.md from the build and the last slice log.
+	python3 tools/hacks.py --build $(BUILD_DIR) --log $(BUILD_DIR)/cue.log --write docs/status.md
 
 survey: build ## Write build/survey/DECOMP-FIXES.md: what only the decomp can change.
 	python3 tools/survey.py fixes --build $(BUILD_DIR) --out build/survey/DECOMP-FIXES.md
