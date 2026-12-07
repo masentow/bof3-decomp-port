@@ -1,31 +1,54 @@
-// POSIX x86: SIGSEGV and SIGTRAP with the ucontext registers.
+// POSIX x86: SIGSEGV and SIGTRAP, the registers read and written through the ucontext.
 #include "dev/fault.h"
 
+#include <array>
 #include <csignal>
+#include <cstddef>
 #include <cstdint>
+#include <ucontext.h>  // IWYU pragma: keep
 
 namespace bof3::dev {
 
 namespace {
 
+constexpr std::size_t kAltStackSize = 64 * 1024;
+
 FaultHandler g_handler;
 struct sigaction g_previous_segv;
 struct sigaction g_previous_trap;
 
-void OnSignal(int sig, siginfo_t* info, void* context) {
-    auto* uc = static_cast<ucontext_t*>(context);
-    auto* g = uc->uc_mcontext.gregs;
+FaultRegisters Registers(ucontext_t& context) {
     static_assert(sizeof(greg_t) == sizeof(std::uint32_t), "a 32-bit host");
-    FaultRegisters regs{{reinterpret_cast<std::uint32_t*>(&g[REG_EAX]),
-                         reinterpret_cast<std::uint32_t*>(&g[REG_ECX]),
-                         reinterpret_cast<std::uint32_t*>(&g[REG_EDX]),
-                         reinterpret_cast<std::uint32_t*>(&g[REG_EBX]),
-                         reinterpret_cast<std::uint32_t*>(&g[REG_ESP]),
-                         reinterpret_cast<std::uint32_t*>(&g[REG_EBP]),
-                         reinterpret_cast<std::uint32_t*>(&g[REG_ESI]),
-                         reinterpret_cast<std::uint32_t*>(&g[REG_EDI])},
-                        reinterpret_cast<std::uint32_t*>(&g[REG_EIP])};
+    auto* gregs = context.uc_mcontext.gregs;
+    const auto reg = [gregs](int index) { return reinterpret_cast<std::uint32_t*>(&gregs[index]); };
+    return {
+        .gpr = {reg(REG_EAX), reg(REG_ECX), reg(REG_EDX), reg(REG_EBX), reg(REG_ESP), reg(REG_EBP),
+                reg(REG_ESI), reg(REG_EDI)},
+        .pc = reg(REG_EIP),
+    };
+}
+
+// Hands a fault the port declines to the handler that was there before, or to the default.
+void ChainToPrevious(int sig, siginfo_t* info, void* context) {
+    const struct sigaction& previous = sig == SIGTRAP ? g_previous_trap : g_previous_segv;
+    if ((previous.sa_flags & SA_SIGINFO) != 0 && previous.sa_sigaction != nullptr) {
+        previous.sa_sigaction(sig, info, context);
+        return;
+    }
+    const bool has_handler = (previous.sa_flags & SA_SIGINFO) == 0 &&
+                             previous.sa_handler != SIG_DFL && previous.sa_handler != SIG_IGN &&
+                             previous.sa_handler != nullptr;
+    if (has_handler) {
+        previous.sa_handler(sig);
+        return;
+    }
+    std::signal(sig, SIG_DFL);  // re-raised on return: the default crash
+}
+
+void OnSignal(int sig, siginfo_t* info, void* context) {
+    FaultRegisters regs = Registers(*static_cast<ucontext_t*>(context));
     const bool trap = sig == SIGTRAP;
+
     // After int3 the pc is past the opcode.
     const auto address =
         trap ? *regs.pc - 1
@@ -33,35 +56,25 @@ void OnSignal(int sig, siginfo_t* info, void* context) {
     if (g_handler && g_handler(trap ? FaultKind::kTrap : FaultKind::kAccess, regs, address)) {
         return;
     }
-    const struct sigaction& previous = trap ? g_previous_trap : g_previous_segv;
-    if (previous.sa_flags & SA_SIGINFO) {
-        if (previous.sa_sigaction) {
-            previous.sa_sigaction(sig, info, context);
-            return;
-        }
-    } else if (previous.sa_handler != SIG_DFL && previous.sa_handler != SIG_IGN &&
-               previous.sa_handler) {
-        previous.sa_handler(sig);
-        return;
-    }
-    std::signal(sig, SIG_DFL);  // re-raised on return: the default crash
+    ChainToPrevious(sig, info, context);
 }
 
 }  // namespace
 
 bool InstallFaultHandler(FaultHandler handler) {
-    static char alt_stack[64 * 1024];
-    stack_t ss{};
-    ss.ss_sp = alt_stack;
-    ss.ss_size = sizeof(alt_stack);
-    sigaltstack(&ss, nullptr);
+    static std::array<char, kAltStackSize> alt_stack;
+    stack_t stack{};
+    stack.ss_sp = alt_stack.data();
+    stack.ss_size = alt_stack.size();
+    sigaltstack(&stack, nullptr);
+
     g_handler = handler;
-    struct sigaction sa{};
-    sa.sa_sigaction = OnSignal;
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
-    sigemptyset(&sa.sa_mask);
-    return sigaction(SIGSEGV, &sa, &g_previous_segv) == 0 &&
-           sigaction(SIGTRAP, &sa, &g_previous_trap) == 0;
+    struct sigaction action{};
+    action.sa_sigaction = OnSignal;
+    action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+    sigemptyset(&action.sa_mask);
+    return sigaction(SIGSEGV, &action, &g_previous_segv) == 0 &&
+           sigaction(SIGTRAP, &action, &g_previous_trap) == 0;
 }
 
 }  // namespace bof3::dev
