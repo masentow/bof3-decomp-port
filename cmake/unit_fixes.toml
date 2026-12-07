@@ -24,7 +24,7 @@ declare = ["static void* Area_FindFreeSpark(void)"]
 declare = ["static void Area_UpdateSubStepByWork0(void)"]
 
 ["src/overlays/area/area104/14/area_tidal_caves.c"]
-declare = ["static void Area_InteractStep(void)", "static bool Area_TryFreeFacingStep(void)", "static bool Game_RequestMenuOnInput(void)", "static void Actor_StopMoving(void)", "static bool Actor_TurnByPad(void)", "static void Area_UpdatePanelRun(void)"]
+declare = ["static void Area_InteractStep(void)", "static bool Area_TryFreeFacingStep(void)", "static bool Game_RequestMenuOnInput(void)", "static void Actor_StopMoving(void)", "static bool Actor_TurnByPad(void)", "static void Area_UpdatePanelRun(void)", "static bool Area_GameRequestMenuOnInput(void)", "static void Area_ActorStopMoving(void)", "static bool Area_ActorTurnByPad(void)"]
 
 ["src/overlays/area/area115/13/area115_13.c"]
 declare = ["static void Area_UpdateSubStepByWork0(void)"]
@@ -33,7 +33,7 @@ declare = ["static void Area_UpdateSubStepByWork0(void)"]
 declare = ["static void Area_RunStep(void)", "static void Area_UpdateSubStepByWork0(void)"]
 
 ["src/overlays/area/area121/14/area_steel_beach.c"]
-declare = ["static void Area_InteractStep(void)", "static bool Area_TryFreeFacingStep(void)", "static bool Game_RequestMenuOnInput(void)", "static void Actor_StopMoving(void)", "static bool Actor_TurnByPad(void)", "static void Area_UpdatePanelRun(void)"]
+declare = ["static void Area_InteractStep(void)", "static bool Area_TryFreeFacingStep(void)", "static bool Game_RequestMenuOnInput(void)", "static void Actor_StopMoving(void)", "static bool Actor_TurnByPad(void)", "static void Area_UpdatePanelRun(void)", "static bool Area_GameRequestMenuOnInput(void)", "static void Area_ActorStopMoving(void)", "static bool Area_ActorTurnByPad(void)"]
 
 ["src/overlays/area/area130/13/area130_13.c"]
 declare = ["static void Area_DrawSpinTriangle(const SpinEffect* spin)"]

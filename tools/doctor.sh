@@ -15,7 +15,14 @@ else printf '  optional cargo: the slice compares against the interpreter only w
 echo "Sources:"
 if [ -f third_party/psyz/psyz/CMakeLists.txt ] && [ -f third_party/tomlplusplus/include/toml++/toml.hpp ] && [ -f third_party/minicoro/minicoro.h ]; then ok "submodules"
 else missing "submodules" "run make setup"; fi
-if [ -f "$decomp/build/meson/compile_commands.json" ]; then ok "decomp at $decomp"
+if [ -f "$decomp/build/meson/compile_commands.json" ]; then
+    ok "decomp at $decomp"
+    elf="$decomp/build/meson/exe+slus_004_22.elf"
+    newest=$(git -C "$decomp" log -1 --format=%ct 2>/dev/null || echo 0)
+    changed=$(git -C "$decomp" diff --name-only HEAD -- src include config 2>/dev/null | head -1)
+    if [ ! -f "$elf" ] || [ "$(stat -c %Y "$elf")" -lt "$newest" ] || [ -n "$changed" ]; then
+        missing "decomp ELFs current" "older than the decomp's sources: run make build in $decomp"
+    else ok "decomp ELFs current"; fi
 else missing "decomp" "set BOF3_DECOMP_DIR to a bof3-decomp checkout that has run its setup and build (core and tests build without it)"; fi
 echo "Disc:"
 if [ -n "${BOF3_DISC:-}" ] && [ -e "$BOF3_DISC" ]; then ok "BOF3_DISC=$BOF3_DISC"
