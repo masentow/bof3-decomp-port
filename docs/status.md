@@ -104,7 +104,7 @@ current decomp no longer needs.
 | unit shim: `includes`                             |          11 | a header forced in first so a hidden name keeps its prototype                                                                                                                                            | goes with its `hide`                                                         |
 | unit shim: `hide_in`                              |           1 | two headers disagree (a matching-only `volatile` view against the plain one)                                                                                                                             | the decomp keeps the matching view under `#if defined(MATCHING)`             |
 | unit shim: `declare_first`                        |           1 | a header's inline body calls a `static` the unit defines later                                                                                                                                           | the decomp declares it in that header                                        |
-| unit shim: `declare`                              |          79 | a call before the unit's `static` definition (an implicit `int f()` in C89)                                                                                                                              | the decomp's linkage work: a prototype ahead of first use                    |
+| unit shim: `declare`                              |          85 | a call before the unit's `static` definition (an implicit `int f()` in C89)                                                                                                                              | the decomp's linkage work: a prototype ahead of first use                    |
 | unit shim: `hide`                                 |           9 | the unit redeclares a header's name with another type or qualifier                                                                                                                                       | one declaration in the decomp                                                |
 | unit shim: `lvalue`                               |           9 | a cast view macro assigned through (cast as lvalue, a gcc 2.7 extension)                                                                                                                                 | the decomp's macro gives a dereferenced pointer: `(*(T*)&(X))`               |
 | hand-written unit shim header                     |           1 | `party_cursor_view.h`: a unit-local view the generator cannot express                                                                                                                                    | the decomp gives the name one declaration per byte width                     |
@@ -116,7 +116,7 @@ current decomp no longer needs.
 | stub: `SsSetRVol`                                 |           1 | should set the SPU reverb depth (left, right); logs once when hit                                                                                                                                        | implement it                                                                 |
 | stub: `SeAutoVol`                                 |           1 | should ramp a sound effect's volume over time; logs once when hit                                                                                                                                        | implement it                                                                 |
 | fault handler: low read                           |           1 | `EMI_NextEntry` (emi.c:335) reads 0x00000000; the host cannot map page 0                                                                                                                                 | a port-side shim of that read, or the decomp's fix                           |
-| port patch to a game unit (`patches/`)            |           1 | `0001-scena07-file-scope-declaration.patch`: what no forced include can express                                                                                                                          | each header names the decomp change that drops it                            |
+| port patch to a game unit (`patches/`)            |           2 | `0001-scena07-file-scope-declaration.patch`, `0002-area-setup-if-returns-cursor.patch`: what no forced include can express                                                                               | each header names the decomp change that drops it                            |
 | resident static aliased (`bof3_static_<ADDR>`)    |         103 | a retail table points at a `static` of the executable or GAME.EMI #0                                                                                                                                     | stays: the alias is how the image table names a file-local function          |
 | compiler switches that keep the PS1 meaning       |           2 | `-fno-aggressive-loop-optimizations`: retail loops index past a declared size (`tools/survey.py bounds` lists the sites); `-fno-isolate-erroneous-paths-dereference`                                     | the decomp declares the retail sizes                                         |
 | fault handler: call before install                | 1 mechanism | a call reaching an image the EMI hook has not installed; never hit to frame 3000                                                                                                                         | deleted once the lockstep routes show it is never hit                        |
@@ -174,6 +174,22 @@ points alone are 367 lines.
 - formatting and lint by tool, checked in CI;
 - layers as CMake targets: a layer sees only the headers of what it links.
 
+## Measurements
+
+`tools/survey.py` reproduces each line (`hazards`, `psyz-headers`, `dialect`), at decomp `a3f3144`.
+
+| scan                                                                | result                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| reads past a declared array size (`-Warray-bounds`)                 | 327 sites in 86 files; `BOUNDS.tsv` lists file, line, array, declared size, largest index                                                                                                                                                                                                                                           |
+| value-returning functions that fall off their end (`-Wreturn-type`) | 86 sites in 72 files: the area-24 class, v0 on the PS1 against eax here                                                                                                                                                                                                                                                             |
+| casts between function types (`-Wcast-function-type`)               | 157 sites in 71 files: the same class when a `void` function is called for its value                                                                                                                                                                                                                                                |
+| shifts by the width or more                                         | 0                                                                                                                                                                                                                                                                                                                                   |
+| uninitialised reads (definite / maybe)                              | 6 / 3                                                                                                                                                                                                                                                                                                                               |
+| PsyZ's SDK headers in place of PsyQ 3.7's                           | 1,503 of 1,615 units fail, almost all through 3 record asserts in shared headers: `GfxFrame` (size, `ot` offset) and `PanelQuadPrim`; also 14 libsnd internals PsyZ lacks (`_SsNoteOn`…), `XF_HDR`, `srand`'s prototype, a `"psyq/libgte.h"` include by path (2 files) and PsyZ's `STATIC_ASSERT` macro colliding with the decomp's |
+| `-std=gnu17`                                                        | 673 of 1,615 units fail: implicit declarations (174 sites), incompatible pointer types (476), int/pointer conversions (85)                                                                                                                                                                                                          |
+| `-std=gnu17 -fpermissive`                                           | 0 fail                                                                                                                                                                                                                                                                                                                              |
+| `-std=gnu23 -fpermissive`                                           | 64 fail: 88 calls through unprototyped `()` declarations, which C23 reads as `(void)`                                                                                                                                                                                                                                               |
+
 ## How far the game runs from source
 
 - **Reached: the title screen**, from the disc image and from the extracted folder. Its VRAM matches
@@ -195,7 +211,6 @@ points alone are 367 lines.
 
 1. Bridge (`--bridge`, never in a release): an interpreter runs functions with no native body and
    logs them.
-1. The area-24 hang under random input (above).
 1. Lockstep: `tools/lockstep`, psx-machine and the port on one input script, RAM compared per frame.
 1. The route: new game to the first field map; then save backends and `bof3 save` at the first save
    point.
@@ -209,6 +224,13 @@ after the game runs. Every IN and OPT row becomes a line here when its build ste
 
 ## PsyZ notes (upstreamable, not filed)
 
+- PsyQ packet layouts on a 32-bit host (needs the owner's go; third-party patches stay at 0 until
+  then): PsyZ widens `P_TAG` and `OT_TYPE` to two words under `__psyz` so a tag can hold a 64-bit
+  pointer. A 32-bit build that keeps PsyQ's one-word tag (24-bit address, 8-bit length) works when
+  every ordering table and packet lives in mapped PS1 RAM, as this port's do (RAM sits at
+  0x80000000, so `nextPrim` restores the high byte). It would let a game call PsyZ's GPU entry
+  points with retail-layout packets, which would remove this port's 36 struct-width bridge entries
+  and its 42 renames. Proposed upstream as a build option, `PSYZ_PSYQ_TAGS`, off by default.
 - libcd raises no per-sector DataReady interrupt for `CdlReadN`; the port delivers them from its
   VSync hook at the drive's rate.
 - XA and CD-DA read the CUE's track file directly; only data sectors go through `Psyz_CdSetReadCB`,
