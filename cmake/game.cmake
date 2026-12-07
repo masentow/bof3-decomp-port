@@ -210,6 +210,7 @@ target_link_libraries(bof3_sdk PUBLIC bof3_core bof3_disc)
 add_executable(
     bof3
     src/app/main.cpp
+    src/app/observe.cpp
     "${BOF3_GEN}/program_images.cpp"
     "${BOF3_GEN}/disc_layout.cpp"
     $<TARGET_OBJECTS:bof3_sdk>
@@ -217,7 +218,11 @@ add_executable(
 )
 add_dependencies(bof3 psyz_port)
 target_include_directories(bof3 PRIVATE src/game/include)
-target_include_directories(bof3 SYSTEM PRIVATE third_party/psyz/psyz/include)
+target_include_directories(
+    bof3
+    SYSTEM
+    PRIVATE third_party/psyz/psyz/include third_party/tomlplusplus/include
+)
 target_compile_options(bof3 PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${BOF3_WARNINGS}>)
 target_compile_definitions(bof3 PRIVATE __psyz)
 if(WIN32)

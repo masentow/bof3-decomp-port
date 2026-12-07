@@ -1,0 +1,41 @@
+# Observing a run
+
+A run can be read without watching a window: a JSON report, PNGs and the log, under one folder.
+
+```
+bof3 --disc GAME.cue --headless --seed 7 --frames 6000 --shot 600,1200 --vram-dump
+make soak DISC=GAME.cue            # seeds one after another; failures in build/observe/soak
+```
+
+| option               | effect                                                                |
+| -------------------- | --------------------------------------------------------------------- |
+| `--headless`         | no window and no sound device (SDL's offscreen and dummy drivers), 1x |
+| `--out DIR`          | the run's folder; `build/observe/run` when headless                   |
+| `--frames N`         | end after N frames (exit 0), or the timeout for `--until` (exit 2)    |
+| `--until image:NAME` | end when that program image installs (`emi/etc/start/08`), exit 0     |
+| `--seed S`           | port 0 is a digital pad holding random buttons, from seed S           |
+| `--shot F,F…`        | `DIR/shot-F.png`: the display area at 1x after frame F                |
+| `--vram-dump`        | `DIR/vram.png`: the whole VRAM when the run ends                      |
+| `--report FILE`      | the JSON report; `DIR/report.json` when `--out` is given              |
+
+Exit status: 0 reached, 2 timeout or hang (no frame for 20 s), 3 a call with no native body, 4 a
+memory fault.
+
+## report.json (schema 1)
+
+| key            | value                                                                             |
+| -------------- | --------------------------------------------------------------------------------- |
+| `schema`       | 1                                                                                 |
+| `status`       | the exit status                                                                   |
+| `reason`       | one line: `frames reached`, `hang: no frame for 20 s`, the fault or unserved call |
+| `frames`       | frames run                                                                        |
+| `seed`         | the input seed, 0 for none                                                        |
+| `images`       | `{frame, image}` for each program image installed, in order                       |
+| `counts`       | `no_native`, `low_read_sites`, `fallback_hits`                                    |
+| `stubs`        | `{name, calls}` for each SDK stub hit                                             |
+| `frame_cpu_ms` | `p50`, `p99` of process CPU time per frame                                        |
+| `stack`        | on a hang: the game thread's pc, then code addresses found on its stack           |
+| `log_tail`     | the last 20 lines of the log                                                      |
+| `artifacts`    | `log`, `vram`, `shots`: paths                                                     |
+
+`addr2line -f -i -e build/i686/bof3 ADDR…` names the `stack` addresses.

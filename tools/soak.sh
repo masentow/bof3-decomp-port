@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
 # Headless soak: runs the game from boot for FRAMES frames with random pad input, one seed after
-# another, and keeps the log of every run that does not exit cleanly.
-#   tools/soak.sh DISC [FIRST_SEED] [FRAMES] [OUT_DIR]
+# another. Each run leaves build/observe/soak/seed-N/ (report.json, log, shots); clean runs are
+# removed, and every other run's status and reason go to build/observe/soak/failures.tsv.
+#   tools/soak.sh DISC [FIRST_SEED] [FRAMES]
 set -u
 disc=$1
 seed=${2:-1}
 frames=${3:-6000}
-out=${4:-build/soak}
+out=build/observe/soak
 mkdir -p "$out"
-export SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy
 while :; do
-    log="$out/seed-$seed.log"
-    timeout $((frames / 20 + 120)) build/i686/bof3 --disc "$disc" --soak "$seed" \
-        --dump-vram "$frames" "$out/last.ppm" >"$log" 2>&1
+    run="$out/seed-$seed"
+    build/i686/bof3 --disc "$disc" --headless --out "$run" --seed "$seed" --frames "$frames"
     status=$?
     if [ "$status" -eq 0 ]; then
-        rm -f "$log"
+        rm -rf "$run"
     else
-        echo "seed $seed: exit $status" | tee -a "$out/crashes.txt"
+        reason=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["reason"])' \
+            "$run/report.json" 2>/dev/null)
+        printf '%s\t%s\t%s\n' "$seed" "$status" "${reason:-no report}" >>"$out/failures.tsv"
     fi
     seed=$((seed + 1))
 done

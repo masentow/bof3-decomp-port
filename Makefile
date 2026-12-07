@@ -78,7 +78,7 @@ hacks: build ## Rewrite the hack table in docs/status.md from the build and the 
 survey: build ## Write build/survey/DECOMP-FIXES.md: what only the decomp can change.
 	python3 tools/survey.py fixes --build $(BUILD_DIR) --out build/survey/DECOMP-FIXES.md
 
-soak: build ## Run seeds of random input headless until stopped; failures in build/soak/crashes.txt.
+soak: build ## Run seeds of random input headless until stopped; failures in build/observe/soak.
 	tools/soak.sh "$(DISC)" $(or $(SEED),1) $(or $(FRAMES),6000)
 
 doctor: ## Report the host tools, the decomp and the disc.

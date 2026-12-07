@@ -15,7 +15,17 @@ struct Options {
     long dump_after = 0;  // write VRAM to dump_path after this many frames, then exit
     std::string dump_path;
     unsigned internal_res = 0;  // `--internal-res N`; 0 is PsyZ's AUTO, a VRAM dump pins 1
-    unsigned long soak_seed = 0;  // `--soak SEED`: random pad input from this seed; 0 is off
+    unsigned long soak_seed = 0;  // `--seed SEED` (or --soak): random pad input; 0 is off
+
+    // Observing a run without a display (docs/observe.md).
+    bool headless = false;  // `--headless`: no window, no sound device, 1x
+    long frames = 0;  // `--frames N`: end after N frames; with --until, the timeout
+    std::string until_image;  // `--until image:NAME`: end when that program image installs
+    std::vector<long> shots;  // `--shot F[,F...]`: a PNG of the display area at those frames
+    bool vram_dump = false;  // `--vram-dump`: a PNG of the whole VRAM when the run ends
+    std::filesystem::path out_dir;  // `--out DIR`: artifacts; build/observe/run when headless
+    std::filesystem::path
+        report;  // `--report FILE`: the JSON summary; DIR/report.json when headless
 };
 
 // The options in `argv`; unknown arguments are ignored.

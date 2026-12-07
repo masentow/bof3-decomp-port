@@ -12,6 +12,7 @@
 #include "sdk/cd.h"
 #include "sdk/stubs.h"
 
+#include "observe.h"
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
 #include <psyz/input.h>
@@ -91,12 +92,13 @@ struct App {
 
 App* g_app;
 
-// Runs on every way out of the game: a normal end, --dump-vram, an unserved call.
-void Shutdown() {
+// Runs on every way out of the game: a normal end, --dump-vram, an unserved call, a fault.
+void Shutdown(int status, const char* why) {
     bof3::ReportStubs();
     if (const std::size_t hits = bof3::FallbackHits()) {
         std::fprintf(stderr, "bof3: %zu calls reached an image before it was installed\n", hits);
     }
+    bof3::observe::WriteReport(status, why);
     std::fflush(nullptr);
 }
 
@@ -119,7 +121,7 @@ void Shutdown() {
     }
 
     std::free(rgb);
-    Shutdown();
+    Shutdown(0, "--dump-vram");
     std::_Exit(out ? 0 : 1);
 }
 
@@ -154,6 +156,7 @@ void SoakInput(App& app) {
 // Runs at the end of every VSync the game calls, on the game's thread: the CD sectors due.
 void OnVSync() {
     bof3::DeliverCdSectors();
+    bof3::observe::OnFrame();
     if (g_app->options.soak_seed != 0) {
         SoakInput(*g_app);
     }
@@ -226,6 +229,7 @@ bool LoadExecutable(bof3::DiscSource& disc) {
 // Installs the executable's thunks, the CD layer, the diagnostics and the VSync hook.
 bool PrepareToRun(App& app, bof3::DiscSource& disc) {
     app.overlays.Refresh();
+    bof3::observe::OnImagesChanged(app.overlays);
     if (!bof3::AttachDisc(disc)) {
         return false;
     }
@@ -243,12 +247,14 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
 // The game finished loading an EMI archive: install the program images it brought.
 extern "C" void Port_EmiArchiveLoaded() {
     g_app->overlays.Refresh();
+    bof3::observe::OnImagesChanged(g_app->overlays);
 }
 
 int main(int argc, char** argv) {
     static App app{bof3::ParseOptions(argc, argv)};
     app.soak_state = static_cast<std::uint32_t>(app.options.soak_seed);
     g_app = &app;
+    bof3::observe::Start(app.options, bof3::generated::kProgramImages);
 
     const auto disc = OpenDisc(app, SettingsDir());
     if (!disc) {
@@ -269,6 +275,6 @@ int main(int argc, char** argv) {
     stup2();
     bof3::SeedKernelRam();
     SYS_Main();
-    Shutdown();
+    Shutdown(0, "the game returned");
     return 0;
 }

@@ -38,6 +38,15 @@ void CheckCommandLine() {
     CHECK(scaled.internal_res == 4);
     CHECK(Parse({"bof3", "--soak", "7"}).soak_seed == 7);
 
+    const Options observed =
+        Parse({"bof3", "--headless", "--seed", "3", "--frames", "600", "--until",
+               "image:emi/title/game/01", "--shot", "10,20", "--vram-dump"});
+    CHECK(observed.headless && observed.soak_seed == 3 && observed.frames == 600);
+    CHECK(observed.until_image == "emi/title/game/01" && observed.vram_dump);
+    CHECK((observed.shots == std::vector<long>{10, 20}) && observed.internal_res == 1);
+    CHECK(observed.out_dir == "build/observe/run" &&
+          observed.report == "build/observe/run/report.json");
+
     const Options none = Parse({"bof3", "notes.txt"});
     CHECK(none.disc.empty() && !none.load_only && none.dump_after == 0 && none.internal_res == 0 &&
           none.soak_seed == 0);
