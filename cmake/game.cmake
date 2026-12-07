@@ -32,7 +32,9 @@ option(
 set(BOF3_SHIM_PSYQ37 "${CMAKE_CURRENT_SOURCE_DIR}/src/sdk/psyq37")
 # LANGUAGE_C: the MIPS compiler predefined it and PsyQ's kernel.h hides its records without it.
 # -w: the 1997 sources trip hundreds of modern warnings; the survey (tools/survey) counts them.
-# PS1 C semantics: char is unsigned, overflow wraps, any pointer may alias, address 0 is RAM.
+# PS1 C semantics: char is unsigned, overflow wraps, any pointer may alias, address 0 is RAM,
+# and an index past an array's declared size reads the memory after it (retail loops do: the
+# optimiser must not assume they stop inside the bounds, nor turn a null dereference into a trap).
 # -fkeep-static-functions: handler tables in retail data reach static functions the C never
 # calls by name; kept bodies also keep the standard calling convention the dispatcher needs.
 set(BOF3_GAME_DEFINES BOF3_PORT LANGUAGE_C _LANGUAGE_C)
@@ -105,6 +107,11 @@ execute_process(
 if(NOT gen_result EQUAL 0)
     message(FATAL_ERROR "tools/gen_image.py failed")
 endif()
+file(
+    GLOB BOF3_PATCHES
+    CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/patches/*.patch"
+)
 set_property(
     DIRECTORY
     APPEND
@@ -113,6 +120,7 @@ set_property(
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/gen_image.py"
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/unit_fixes.toml"
             "${BOF3_DECOMP_DIR}/build/meson/compile_commands.json"
+            ${BOF3_PATCHES}
 )
 
 # Each overlay image: its units as an object library, then its own namespace and addresses

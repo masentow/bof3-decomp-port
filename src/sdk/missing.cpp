@@ -74,6 +74,9 @@ long Exec(void* /*exec*/, long /*argc*/, char** /*argv*/) {
     return 1;
 }
 
+// Marks the controller library initialised (libapi); PsyZ's pads need no flag.
+void SetInitPadFlag(void) {}
+
 // m1 = m0 * m1 (rotation part, 3.12 fixed point); libgte MulMatrix2.
 Matrix* MulMatrix2(Matrix* m0, Matrix* m1) {
     Matrix r = *m1;
