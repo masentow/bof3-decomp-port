@@ -200,6 +200,7 @@ bool PrepareToRun(App& app, bof3::DiscSource& disc) {
         return false;
     }
     Psyz_SetVSyncCb(OnVSync);
+    Psyz_VideoSetInternalResolution(app.options.internal_res);
     return true;
 }
 

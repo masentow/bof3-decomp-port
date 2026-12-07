@@ -32,9 +32,13 @@ void CheckCommandLine() {
                                  "out.ppm", "--load-only"});
     CHECK(flags.disc == "/tree" && flags.list_missing && flags.load_only);
     CHECK(flags.dump_after == 90 && flags.dump_path == "out.ppm");
+    CHECK(flags.internal_res == 1);  // a VRAM dump compares at 1x
+
+    const Options scaled = Parse({"bof3", "--internal-res", "4", "--dump-vram", "90", "out.ppm"});
+    CHECK(scaled.internal_res == 4);
 
     const Options none = Parse({"bof3", "notes.txt"});
-    CHECK(none.disc.empty() && !none.load_only && none.dump_after == 0);
+    CHECK(none.disc.empty() && !none.load_only && none.dump_after == 0 && none.internal_res == 0);
 }
 
 void CheckSettingsFile() {

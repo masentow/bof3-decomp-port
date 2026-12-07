@@ -15,6 +15,7 @@ namespace bof3 {
 
 Options ParseOptions(int argc, char** argv) {
     Options options;
+    bool internal_res_given = false;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
         if (arg == "--disc" && i + 1 < argc) {
@@ -26,9 +27,17 @@ Options ParseOptions(int argc, char** argv) {
         } else if (arg == "--dump-vram" && i + 2 < argc) {
             options.dump_after = std::strtol(argv[++i], nullptr, 10);
             options.dump_path = argv[++i];
+        } else if (arg == "--internal-res" && i + 1 < argc) {
+            options.internal_res = static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 10));
+            internal_res_given = true;
         } else if (!arg.starts_with("-") && std::filesystem::path(arg).extension() == ".cue") {
             options.disc = arg;
         }
+    }
+
+    // Comparisons against the reference run at the PS1's own resolution.
+    if (options.dump_after > 0 && !internal_res_given) {
+        options.internal_res = 1;
     }
     return options;
 }
