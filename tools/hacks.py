@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from unit_fixes import KINDS, read  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+PATCHED = re.compile(r"^\+\+\+ b/(\S+)", re.M)
 BEGIN = "<!-- hacks:begin (tools/hacks.py writes this table) -->"
 END = "<!-- hacks:end -->"
 STUB = re.compile(r'bof3::Stub\("([^"]+)"\)')
@@ -171,7 +172,14 @@ def low_read_rows(build: Path, log: Path | None) -> list[Row]:
 
 
 def dropped_rows(build: Path) -> list[Row]:
-    unfixed = (build / "gen" / "unfixed.tsv").read_text().splitlines()
+    patched = {
+        t for p in (ROOT / "patches").glob("*.patch") for t in PATCHED.findall(p.read_text())
+    }
+    unfixed = [
+        line
+        for line in (build / "gen" / "unfixed.tsv").read_text().splitlines()
+        if line.split("\t")[0] not in patched
+    ]
     return [
         Row(
             "unit the port cannot build",
