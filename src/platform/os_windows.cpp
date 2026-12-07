@@ -1,6 +1,5 @@
 // Windows x86: VirtualAlloc at fixed addresses (the executable is large-address-aware so
-// 0x80000000 is user space), a vectored exception handler (DEP makes calls into RAM fault),
-// Win32 fibers.
+// 0x80000000 is user space) and a vectored exception handler (DEP makes calls into RAM fault).
 #include "platform/os.h"
 
 #include <cstdio>
@@ -13,8 +12,6 @@ namespace bof3::os {
 namespace {
 
 FaultHandler g_handler;
-void* g_fibers[kMaxFibers];
-FiberEntry g_entries[kMaxFibers];
 
 LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
     EXCEPTION_RECORD* rec = info->ExceptionRecord;
@@ -32,8 +29,6 @@ LONG CALLBACK OnException(EXCEPTION_POINTERS* info) {
     return g_handler(trap ? FaultKind::kTrap : FaultKind::kAccess, regs, address) ? EXCEPTION_CONTINUE_EXECUTION
                                                                                   : EXCEPTION_CONTINUE_SEARCH;
 }
-
-void WINAPI FiberStart(void* param) { g_entries[reinterpret_cast<std::uintptr_t>(param)](); }
 
 }  // namespace
 
@@ -56,17 +51,5 @@ bool InstallFaultHandler(FaultHandler handler) {
     g_handler = handler;
     return AddVectoredExceptionHandler(1, OnException) != nullptr;
 }
-
-bool CreateFiber(int index, FiberEntry entry, std::size_t stack_size) {
-    if (index <= 0 || index >= kMaxFibers) return false;
-    if (!g_fibers[0]) g_fibers[0] = ConvertThreadToFiber(nullptr);
-    if (g_fibers[index]) DeleteFiber(g_fibers[index]);
-    g_entries[index] = entry;
-    g_fibers[index] =
-        ::CreateFiber(stack_size, FiberStart, reinterpret_cast<void*>(static_cast<std::uintptr_t>(index)));
-    return g_fibers[index] != nullptr;
-}
-
-void SwitchToFiber(int /*from*/, int to) { ::SwitchToFiber(g_fibers[to]); }
 
 }  // namespace bof3::os

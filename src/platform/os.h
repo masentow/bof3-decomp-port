@@ -1,10 +1,9 @@
-// The only OS-specific code in the port: memory at fixed addresses, the fault hook that
-// redirects calls through PS1 addresses, and fibers for the game's cooperative threads.
+// The only OS-specific code in the port: memory at fixed addresses and the fault hook that
+// redirects calls through PS1 addresses.
 // One implementation per OS (os_posix.cpp, os_windows.cpp); everything else uses SDL3 and
 // standard C++.
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 
 namespace bof3::os {
@@ -33,11 +32,5 @@ using FaultHandler = bool (*)(FaultKind kind, FaultRegisters& regs, std::uint32_
 
 // Installs `handler` for access violations and traps. Faults it declines crash as usual.
 bool InstallFaultHandler(FaultHandler handler);
-
-// Cooperative fibers on the calling thread. Fiber 0 is the thread itself.
-using FiberEntry = void (*)();
-bool CreateFiber(int index, FiberEntry entry, std::size_t stack_size);
-void SwitchToFiber(int from, int to);
-inline constexpr int kMaxFibers = 8;
 
 }  // namespace bof3::os

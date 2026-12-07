@@ -3,11 +3,15 @@
 //
 // The game runs four cooperative threads (SYS_ThreadRun): OpenTh creates one, ChangeTh
 // switches to it, and ChangeTh(0xFF000000) switches back to the main thread. Threads here
-// are fibers with native stacks; the PS1 stack addresses and gp the game passes are ignored.
+// are minicoro coroutines with native stacks; the PS1 stack addresses and gp the game passes
+// are ignored. Coroutines only yield to their resumer, so a switch from one thread to
+// another goes through the main thread, which resumes the one asked for.
 #include <cstdint>
 #include <cstdio>
 
-#include "platform/os.h"
+#define MINICORO_IMPL
+#define MCO_NO_MULTITHREAD
+#include <minicoro.h>
 
 extern "C" {
 void PS1_EnterCriticalSection(void);
@@ -17,25 +21,45 @@ void PS1_ExitCriticalSection(void);
 namespace {
 
 constexpr std::uint32_t kThreadIdBase = 0xFF000000u;  // PsyQ: 0xFF000000 | TCB index; 0 is main
+constexpr int kMaxThreads = 8;
 constexpr std::size_t kStackSize = 512 * 1024;
 
-long (*g_entry[bof3::os::kMaxFibers])();
-bool g_open[bof3::os::kMaxFibers];
-int g_current;
+long (*g_entry[kMaxThreads])();
+mco_coro* g_coro[kMaxThreads];
+bool g_open[kMaxThreads];
+int g_current;  // 0: the main thread
+int g_next;     // the thread a yielding coroutine asked for
 
 void SwitchTo(int index) {
     if (index == g_current) return;
-    int from = g_current;
-    g_current = index;
-    bof3::os::SwitchToFiber(from, index);
+    if (g_current != 0) {
+        g_next = index;
+        mco_yield(mco_running());
+        return;
+    }
+    while (index != 0) {
+        g_current = index;
+        g_next = 0;
+        mco_resume(g_coro[index]);
+        g_current = 0;
+        index = g_next;
+    }
 }
 
-// A PS1 thread entry never returns; if one does, park it and go back to main.
-void FiberMain() {
-    int self = g_current;
+// A PS1 thread entry never returns; if one does, its thread closes and main resumes.
+void ThreadMain(mco_coro* co) {
+    int self = static_cast<int>(reinterpret_cast<std::intptr_t>(mco_get_user_data(co)));
     g_entry[self]();
     g_open[self] = false;
-    for (;;) SwitchTo(0);
+    g_next = 0;
+}
+
+bool CreateThread(int index) {
+    if (g_coro[index]) mco_destroy(g_coro[index]);  // closed, so suspended or dead
+    g_coro[index] = nullptr;
+    mco_desc desc = mco_desc_init(ThreadMain, kStackSize);
+    desc.user_data = reinterpret_cast<void*>(static_cast<std::intptr_t>(index));
+    return mco_create(&g_coro[index], &desc) == MCO_SUCCESS;
 }
 
 }  // namespace
@@ -46,11 +70,10 @@ void EnterCriticalSection(void) { PS1_EnterCriticalSection(); }
 void ExitCriticalSection(void) { PS1_ExitCriticalSection(); }
 
 unsigned long OpenTh(long (*func)(), unsigned long /*sp*/, unsigned long /*gp*/) {
-    g_open[0] = true;
-    for (int i = 1; i < bof3::os::kMaxFibers; ++i) {
+    for (int i = 1; i < kMaxThreads; ++i) {
         if (g_open[i] || i == g_current) continue;
         g_entry[i] = func;
-        if (!bof3::os::CreateFiber(i, FiberMain, kStackSize)) break;
+        if (!CreateThread(i)) break;
         g_open[i] = true;
         return kThreadIdBase | static_cast<unsigned long>(i);
     }
@@ -60,14 +83,14 @@ unsigned long OpenTh(long (*func)(), unsigned long /*sp*/, unsigned long /*gp*/)
 
 int CloseTh(unsigned long thread) {
     unsigned index = thread & 0xFFFFu;
-    if (index == 0 || index >= bof3::os::kMaxFibers) return 0;
-    g_open[index] = false;  // its fiber is rebuilt by a later OpenTh, never while it runs
+    if (index == 0 || index >= kMaxThreads) return 0;
+    g_open[index] = false;  // its coroutine is rebuilt by a later OpenTh, never while it runs
     return 1;
 }
 
 int ChangeTh(unsigned long thread) {
     unsigned index = thread & 0xFFFFu;
-    if (index >= bof3::os::kMaxFibers || (index != 0 && !g_open[index])) return 0;
+    if (index >= kMaxThreads || (index != 0 && !g_open[index])) return 0;
     SwitchTo(static_cast<int>(index));
     return 1;
 }

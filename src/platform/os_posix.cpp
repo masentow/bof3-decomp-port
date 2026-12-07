@@ -1,11 +1,10 @@
-// Linux (and other POSIX x86 hosts): mmap, SIGSEGV with ucontext, ucontext fibers.
+// Linux (and other POSIX x86 hosts): mmap and SIGSEGV/SIGTRAP with ucontext.
 #include "platform/os.h"
 
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstring>
-#include <memory>
 
 #include <sys/mman.h>
 #include <ucontext.h>
@@ -41,12 +40,6 @@ void OnSignal(int sig, siginfo_t* info, void* context) {
     std::signal(sig, SIG_DFL);  // re-raised on return: the default crash
 }
 
-struct Fiber {
-    ucontext_t context{};
-    std::unique_ptr<std::uint8_t[]> stack;
-};
-Fiber g_fibers[kMaxFibers];
-
 }  // namespace
 
 bool MapFixed(std::uint32_t address, std::uint32_t size, const char* what) {
@@ -80,19 +73,5 @@ bool SetExecutable(std::uint32_t address, std::uint32_t size, bool executable) {
     const int prot = PROT_READ | PROT_WRITE | (executable ? PROT_EXEC : 0);
     return mprotect(reinterpret_cast<void*>(static_cast<std::uintptr_t>(first)), end - first, prot) == 0;
 }
-
-bool CreateFiber(int index, FiberEntry entry, std::size_t stack_size) {
-    if (index <= 0 || index >= kMaxFibers) return false;
-    Fiber& f = g_fibers[index];
-    if (!f.stack) f.stack = std::make_unique<std::uint8_t[]>(stack_size);
-    getcontext(&f.context);
-    f.context.uc_stack.ss_sp = f.stack.get();
-    f.context.uc_stack.ss_size = stack_size;
-    f.context.uc_link = nullptr;
-    makecontext(&f.context, entry, 0);
-    return true;
-}
-
-void SwitchToFiber(int from, int to) { swapcontext(&g_fibers[from].context, &g_fibers[to].context); }
 
 }  // namespace bof3::os

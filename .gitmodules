@@ -4,3 +4,6 @@
 [submodule "third_party/tomlplusplus"]
 	path = third_party/tomlplusplus
 	url = https://github.com/marzer/tomlplusplus
+[submodule "third_party/minicoro"]
+	path = third_party/minicoro
+	url = https://github.com/edubart/minicoro

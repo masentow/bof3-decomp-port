@@ -196,7 +196,9 @@ target_include_directories(
 target_include_directories(
     bof3
     SYSTEM
-    PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/include"
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/include"
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/minicoro"
 )
 target_compile_options(bof3 PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
 target_compile_definitions(bof3 PRIVATE __psyz)

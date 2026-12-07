@@ -38,7 +38,7 @@ repository holds no game data and never will.
 ## Build
 
 ```sh
-make setup     # PsyZ, SDL3 and toml++ at their pinned commits
+make setup     # PsyZ, SDL3, toml++ and minicoro at their pinned commits
 make build     # build/i686/bof3 (with BOF3_DECOMP_DIR=<built decomp>); the port core alone otherwise
 make check     # format check, build, tests; the slice too when BOF3_DISC is set
 make doctor    # what is missing
@@ -100,4 +100,4 @@ written into the port.
 
 Not chosen yet; the owner decides. PsyZ's terms apply to what it contributes: MPL-2.0 for the
 library sources (`psyz/src/psyz`, `psyz/src/platform`), MIT for its PsyQ decompilation and tools,
-and no licence for `psyz/include`. toml++ is MIT.
+and no licence for `psyz/include`. toml++ is MIT; minicoro is public domain (Unlicense) or MIT-0.

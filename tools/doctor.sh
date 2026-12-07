@@ -15,7 +15,7 @@ else missing "32-bit OpenSSL" "install lib32-openssl or libssl-dev:i386"; fi
 if command -v cargo >/dev/null; then ok "cargo (the slice's reference frames)"
 else printf '  optional cargo: the slice compares against the interpreter only when it is there\n'; fi
 echo "Sources:"
-if [ -f third_party/psyz/psyz/CMakeLists.txt ] && [ -f third_party/tomlplusplus/include/toml++/toml.hpp ]; then ok "submodules"
+if [ -f third_party/psyz/psyz/CMakeLists.txt ] && [ -f third_party/tomlplusplus/include/toml++/toml.hpp ] && [ -f third_party/minicoro/minicoro.h ]; then ok "submodules"
 else missing "submodules" "run make setup"; fi
 if [ -f "$decomp/build/meson/compile_commands.json" ]; then ok "decomp at $decomp"
 else missing "decomp" "set BOF3_DECOMP_DIR to a bof3-decomp checkout that has run its setup and build (core and tests build without it)"; fi
