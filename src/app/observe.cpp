@@ -32,8 +32,8 @@
 #include <vector>
 
 #if defined(__linux__)
-#include <pthread.h>
 #include <csignal>  // IWYU pragma: keep (sigaction, SIGPROF)
+#include <pthread.h>
 #include <ucontext.h>  // IWYU pragma: keep
 #endif
 
@@ -189,7 +189,7 @@ void SampleStack(int /*signal*/, siginfo_t* /*info*/, void* context) {
 
 // The game thread's stack, sampled from the watchdog thread.
 void SampleGameThread() {
-    struct sigaction action {};
+    struct sigaction action{};
     action.sa_sigaction = SampleStack;
     action.sa_flags = SA_SIGINFO;
     sigaction(SIGPROF, &action, nullptr);
@@ -310,14 +310,12 @@ void WriteReport(int status, const char* reason) {
         {"frames", g_state.frame.load()},
         {"seed", static_cast<std::int64_t>(options.soak_seed)},
         {"images", LoadedImages()},
-        {"counts",
-         toml::table{{"no_native", static_cast<std::int64_t>(missing)},
-                     {"low_read_sites", static_cast<std::int64_t>(LowReadSites())},
-                     {"fallback_hits", static_cast<std::int64_t>(FallbackHits())}}},
+        {"counts", toml::table{{"no_native", static_cast<std::int64_t>(missing)},
+                               {"low_read_sites", static_cast<std::int64_t>(LowReadSites())},
+                               {"fallback_hits", static_cast<std::int64_t>(FallbackHits())}}},
         {"stubs", StubsHit()},
-        {"frame_cpu_ms",
-         toml::table{{"p50", Percentile(g_state.frame_cpu_ms, kP50)},
-                     {"p99", Percentile(g_state.frame_cpu_ms, kP99)}}},
+        {"frame_cpu_ms", toml::table{{"p50", Percentile(g_state.frame_cpu_ms, kP50)},
+                                     {"p99", Percentile(g_state.frame_cpu_ms, kP99)}}},
         {"stack", std::move(stack)},
         {"log_tail", Strings(LogTail())},
         {"artifacts", toml::table{{"log", g_state.log.string()},
