@@ -47,6 +47,7 @@ add_library(
     STATIC
     src/core/address_space.cpp
     src/core/call_hooks.cpp
+    src/core/keybindings.cpp
     src/core/options.cpp
     src/core/overlay_registry.cpp
     src/core/psx_exe.cpp
@@ -67,6 +68,7 @@ add_library(
     src/disc/disc_path.cpp
     src/disc/disc_source.cpp
     src/disc/extracted_tree.cpp
+    src/disc/override_source.cpp
 )
 target_include_directories(bof3_disc PUBLIC src/disc/include)
 target_link_libraries(bof3_disc PUBLIC OpenSSL::Crypto)

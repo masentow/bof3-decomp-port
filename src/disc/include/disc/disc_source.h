@@ -70,6 +70,12 @@ std::unique_ptr<DiscSource> OpenExtractedTree(const std::filesystem::path& root,
 std::unique_ptr<DiscSource> LocateDisc(std::span<const std::filesystem::path> candidates,
                                        std::span<const LayoutFile> layout);
 
+// Serves files found under `roots` (first root wins) over `base`, using `layout` to map LBAs
+// back to disc paths; files absent from every root fall through to `base`.
+std::unique_ptr<DiscSource> WrapWithOverrides(std::unique_ptr<DiscSource> base,
+                                              std::span<const std::filesystem::path> roots,
+                                              std::span<const LayoutFile> layout);
+
 // The files and hashes that identify the release the port is built for.
 struct IdentityFile {
     const char* path;

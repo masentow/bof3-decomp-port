@@ -134,13 +134,14 @@ void CheckCueImage() {
     std::ofstream(folder / "game.cue") << "FILE \"game.bin\" BINARY\n  TRACK 01 MODE2/2352\n";
 
     const std::array candidates = {folder};
-    const auto disc = LocateDisc(candidates, Layout());
+    auto disc = LocateDisc(candidates, Layout());
     CHECK(disc != nullptr && disc->Cue() == folder / "game.cue");
     if (!disc) {
         return;
     }
     CHECK(disc->ReadFile("system.cnf") == Bytes(kCnf));
     CHECK(!disc->Find("BIN/A.STR"));
+    disc.reset();
     fs::remove_all(folder);
 }
 
@@ -160,6 +161,33 @@ void CheckIdentityOfTree() {
     fs::remove_all(root);
 }
 
+void CheckOverrides() {
+    const fs::path root = TempFolder("bof3-ov-base");
+    const fs::path high = TempFolder("bof3-ov-high");
+    const fs::path low = TempFolder("bof3-ov-low");
+    WriteTree(root, true);
+
+    const std::string localized = "BOOT = cdrom:\\LOCALIZED\n";
+    WriteFile(high / "system.cnf", Bytes(localized));
+    WriteFile(low / "SYSTEM.CNF", Bytes("lower priority"));
+
+    const auto layout = Layout();
+    const std::array roots = {high, low, root / "absent"};
+    auto disc = WrapWithOverrides(OpenExtractedTree(root, layout), roots, layout);
+    CHECK(disc != nullptr);
+    if (!disc) {
+        return;
+    }
+    CHECK(disc->ReadFile("SYSTEM.CNF") == Bytes(localized));
+    CHECK(disc->ReadFile("SLUS_004.22") == ExeBytes());  // untouched files fall through
+    CHECK(disc->Describe().find("overrides:") != std::string::npos);
+
+    disc.reset();
+    fs::remove_all(root);
+    fs::remove_all(high);
+    fs::remove_all(low);
+}
+
 }  // namespace
 
 void TestDiscSources() {
@@ -167,6 +195,7 @@ void TestDiscSources() {
     CheckTree(false);
     CheckCueImage();
     CheckIdentityOfTree();
+    CheckOverrides();
 }
 
 }  // namespace bof3::test
