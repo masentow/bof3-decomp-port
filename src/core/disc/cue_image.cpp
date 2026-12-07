@@ -1,4 +1,8 @@
 // The CUE/BIN disc image: the first track's raw sectors, files found through ISO 9660.
+#include "core/disc_source.h"
+
+#include "disc/disc_path.h"
+
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -9,9 +13,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-
-#include "disc/disc_path.h"
-#include "core/disc_source.h"
 
 namespace bof3 {
 

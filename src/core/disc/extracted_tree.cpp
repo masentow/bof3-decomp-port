@@ -1,5 +1,9 @@
 // The extracted disc: files as a disc extractor wrote them, served as the raw sectors the
 // drive would return. Names match whatever the extractor did with case and ";1" versions.
+#include "core/disc_source.h"
+
+#include "disc/disc_path.h"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -19,9 +23,6 @@
 #include <utility>
 #include <vector>
 
-#include "disc/disc_path.h"
-#include "core/disc_source.h"
-
 namespace bof3 {
 
 namespace {
@@ -37,8 +38,8 @@ constexpr std::size_t kHeaderOffset = 12;
 constexpr std::size_t kSubheaderOffset = 16;
 constexpr std::size_t kDataOffset = 24;
 
-constexpr std::array<std::uint8_t, kHeaderOffset> kSync = {
-    0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00};
+constexpr std::array<std::uint8_t, kHeaderOffset> kSync = {0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+                                                           0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00};
 
 std::uint8_t Bcd(std::uint32_t value) {
     return static_cast<std::uint8_t>(((value / 10) << 4) | (value % 10));
@@ -161,7 +162,8 @@ void ComposeSector(std::uint32_t lba, std::span<const std::uint8_t> payload, std
     // Form 1 data: the subheader twice, then 2048 bytes.
     const std::array<std::uint8_t, 8> subheader = {0, 0, kSubmodeData, 0, 0, 0, kSubmodeData, 0};
     std::memcpy(raw + kSubheaderOffset, subheader.data(), subheader.size());
-    std::memcpy(raw + kDataOffset, payload.data(), std::min<std::size_t>(payload.size(), kSectorSize));
+    std::memcpy(raw + kDataOffset, payload.data(),
+                std::min<std::size_t>(payload.size(), kSectorSize));
 }
 
 }  // namespace bof3
