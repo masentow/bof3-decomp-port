@@ -43,3 +43,28 @@ SsUtReverbOff psyz_SsUtReverbOff
 SsUtAutoVol psyz_SsUtAutoVol
 SsSetAutoKeyOffMode psyz_SsSetAutoKeyOffMode
 CdSearchFile psyz_CdSearchFile
+# libsnd SEP/SEQ sequencer hooks PsyZ leaves as NOT_IMPLEMENTED (served by src/sdk/snd_seq.cpp).
+# 'defined' renames only the stub definition so PsyZ's own libsnd callers reach the port's bodies.
+_SsSeqPlay psyz__SsSeqPlay defined
+_SsSndTempo psyz__SsSndTempo defined
+_SsNoteOn psyz__SsNoteOn defined
+_SsSetProgramChange psyz__SsSetProgramChange defined
+_SsGetMetaEvent psyz__SsGetMetaEvent defined
+_SsSetPitchBend psyz__SsSetPitchBend defined
+_SsSetControlChange psyz__SsSetControlChange defined
+_SsContMainVol psyz__SsContMainVol defined
+_SsContPanpot psyz__SsContPanpot defined
+_SsContExpression psyz__SsContExpression defined
+_SsContDamper psyz__SsContDamper defined
+_SsContNrpn1 psyz__SsContNrpn1 defined
+_SsContNrpn2 psyz__SsContNrpn2 defined
+_SsContRpn1 psyz__SsContRpn1 defined
+_SsContRpn2 psyz__SsContRpn2 defined
+_SsContDataEntry psyz__SsContDataEntry defined
+_SsVmGetSeqVol psyz__SsVmGetSeqVol defined
+SsSetMarkCallback psyz_SsSetMarkCallback defined
+SsSeqSetDecrescendo psyz_SsSeqSetDecrescendo defined
+# libcd STR video stream hooks PsyZ leaves as NOT_IMPLEMENTED (served by src/sdk/stream.cpp).
+CdRead2 psyz_CdRead2
+StCdInterrupt psyz_StCdInterrupt defined
+StGetNext psyz_StGetNext

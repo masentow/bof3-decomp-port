@@ -6,12 +6,17 @@
 #include <cstdio>
 
 extern "C" {
-// PsyZ's libsnd internals (PsyQ decomp, libsnd_private.h).
+// PsyZ's libsnd and kernel internals (PsyQ decomp, libsnd_private.h / kernel.c).
 void _SsSndPause(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
 void _SsSndReplay(short access, short seq);  // NOLINT(bugprone-reserved-identifier): PsyZ's name
+void SsUtSetReverbDepth(short left, short right);
+void PS1_EnterCriticalSection(void);
+void PS1_ExitCriticalSection(void);
 }
 
 namespace {
+
+void (*g_exec_handler)(std::uint32_t pc0);
 
 struct StubCount {
     const char* name;
@@ -60,6 +65,10 @@ void ReportStubs() {
     std::fprintf(stderr, "\n");
 }
 
+void SetExecHandler(void (*handler)(std::uint32_t pc0)) {
+    g_exec_handler = handler;
+}
+
 }  // namespace bof3
 
 extern "C" {
@@ -67,9 +76,17 @@ extern "C" {
 // PsyQ's __main runs C++ static constructors; the game has none.
 void __main(void) {}  // NOLINT(bugprone-reserved-identifier): the name the game calls
 
-// SYS_StartLogo runs the logo player executable (LOGO/*.EXE) through Exec; until the logo
-// builds, the port skips it and returns as Exec does when the program ends.
-long Exec(void* /*exec*/, long /*argc*/, char** /*argv*/) {
+// SYS_StartLogo runs the logo player executable (LOGO/*.EXE) through Exec.
+// The parent enters a critical section around Exec(); PS1 BIOS Exec restores SR so the
+// child runs with DMA/CD interrupts enabled (needed by LOGO.EXE's MDEC DecDCToutCallback).
+long Exec(void* exec, long /*argc*/, char** /*argv*/) {
+    if (g_exec_handler && exec) {
+        const std::uint32_t pc0 = *static_cast<const std::uint32_t*>(exec);
+        PS1_ExitCriticalSection();
+        g_exec_handler(pc0);
+        PS1_EnterCriticalSection();
+        return 1;
+    }
     bof3::Stub("Exec (logo movie skipped)");
     return 1;
 }
@@ -117,12 +134,8 @@ void SsSepReplay(short access, short seq) {
     _SsSndReplay(access, seq);
 }
 
-void SsSepSetDecrescendo(short /*unused*/, short /*unused*/, short /*unused*/, long /*unused*/) {
-    bof3::Stub("SsSepSetDecrescendo");
-}
-
-void SsSetRVol(short /*unused*/, short /*unused*/) {
-    bof3::Stub("SsSetRVol");
+void SsSetRVol(short left, short right) {
+    SsUtSetReverbDepth(left, right);
 }
 
 void SeAutoVol(short /*unused*/, short /*unused*/, short /*unused*/, short /*unused*/) {
